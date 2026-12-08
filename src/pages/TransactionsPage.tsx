@@ -323,9 +323,16 @@ export const TransactionsPage: React.FC = () => {
                           />
                         </div>
                         <div className="min-w-0">
-                          <p className="text-sm font-bold text-slate-800 dark:text-slate-100 truncate">
-                            {tx.description}
-                          </p>
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <p className="text-sm font-bold text-slate-800 dark:text-slate-100 truncate">
+                              {tx.description}
+                            </p>
+                            {tx.isSpecialExpense && (
+                              <span className="px-1.5 py-0.5 rounded-md bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 text-[10px] font-bold shrink-0">
+                                特別費
+                              </span>
+                            )}
+                          </div>
                           <p className="text-[11px] text-slate-400 truncate">
                             {cat?.name || (tx.type === 'adjustment' ? '調整' : '未分類')}・
                             {acc?.name || '不明'}

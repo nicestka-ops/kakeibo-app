@@ -17,6 +17,15 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const [urlInput, setUrlInput] = useState('');
   const [anonKeyInput, setAnonKeyInput] = useState('');
 
+  const isLocalDevPreview =
+    import.meta.env.DEV &&
+    typeof window !== 'undefined' &&
+    (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost');
+
+  if (isLocalDevPreview) {
+    return <>{children}</>;
+  }
+
   if (loading) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 dark:bg-slate-950 px-4">

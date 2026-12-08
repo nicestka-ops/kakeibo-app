@@ -9,7 +9,13 @@ import {
 } from '@/contexts/ThemeContext';
 import { SubPageHeader } from '@/components/common/SubPageHeader';
 import { exportTransactionsCSV, importTransactionsCSV } from '@/services/migration/csvImporter';
-import { calculateCardBillingSummary, getTodayDateString } from '@/services/calculation/cardBilling';
+import {
+  calculateCardBillingSummary,
+  getEffectiveDebitInfoForCardTx,
+  getTodayDateString,
+} from '@/services/calculation/cardBilling';
+import { calculateSpecialExpenseTotals } from '@/services/calculation/balanceEngine';
+import { getNextYearMonth, getPreviousYearMonth } from '@/services/calculation/forecast';
 import { Account, Category } from '@/types';
 import {
   Wallet,
@@ -46,6 +52,7 @@ export const SettingsPage: React.FC = () => {
     categories,
     transactions,
     budget,
+    selectedYearMonth,
     accountBalances,
     addAccount,
     updateAccount,
@@ -55,6 +62,7 @@ export const SettingsPage: React.FC = () => {
     updateCategory,
     deleteCategory,
     reorderCategories,
+    updateTransaction,
     updateBudget,
     importTransactionsBatch,
     resetToDefaultData,
@@ -89,6 +97,9 @@ export const SettingsPage: React.FC = () => {
 
   // 予算設定 state
   const [budgetInput, setBudgetInput] = useState<string>(() => String(budget.totalAmount || 0));
+  const [specialBudgetInput, setSpecialBudgetInput] = useState<string>(() =>
+    String(budget.specialBudgetAmount || 0)
+  );
   const [budgetSaved, setBudgetSaved] = useState(false);
 
   // カード設定・支払い履歴 state
@@ -530,10 +541,18 @@ export const SettingsPage: React.FC = () => {
 
   // --- Subpage 3: 予算設定 ---
   if (section === 'budget') {
+    const specialTotals = calculateSpecialExpenseTotals(transactions, selectedYearMonth);
+    const specialBudgetAmt = Math.max(0, Math.round(Number(specialBudgetInput) || 0));
+    const specialPct =
+      specialBudgetAmt > 0
+        ? Math.round((specialTotals.yearlySpecialExpense / specialBudgetAmt) * 100)
+        : 0;
+
     const handleSaveBudget = (e: React.FormEvent) => {
       e.preventDefault();
       const val = Math.max(0, Math.round(Number(budgetInput) || 0));
-      updateBudget({ totalAmount: val });
+      const specialVal = Math.max(0, Math.round(Number(specialBudgetInput) || 0));
+      updateBudget({ totalAmount: val, specialBudgetAmount: specialVal });
       setBudgetSaved(true);
       window.setTimeout(() => setBudgetSaved(false), 2000);
     };
@@ -542,44 +561,102 @@ export const SettingsPage: React.FC = () => {
       <div className="space-y-4 animate-fadeIn">
         <SubPageHeader
           title="予算設定"
-          subtitle="月間予算の設定と変更"
+          subtitle="月間予算と特別費枠の設定・変更"
           backTo="/settings"
         />
 
         <form
           onSubmit={handleSaveBudget}
-          className="rounded-3xl p-5 bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 shadow-sm space-y-4"
+          className="rounded-3xl p-5 bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 shadow-sm space-y-5"
         >
-          <div>
-            <h2 className="text-sm font-extrabold text-slate-900 dark:text-slate-50">
-              月間総予算の設定
-            </h2>
-            <p className="text-[11px] text-slate-400 mt-1">
-              1ヶ月にいくら使うかの目安を設定します。設定した金額は他の月でも引き継がれます。
-            </p>
+          <div className="space-y-3">
+            <div>
+              <h2 className="text-sm font-extrabold text-slate-900 dark:text-slate-50">
+                月間総予算の設定（通常生活費）
+              </h2>
+              <p className="text-[11px] text-slate-400 mt-1">
+                1ヶ月に使う通常支出の目安を設定します。「特別費」フラグを付けた支出はここから差し引かれません。
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 font-bold">
+                  ¥
+                </span>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  value={budgetInput}
+                  onChange={(e) => setBudgetInput(e.target.value)}
+                  className="w-full pl-9 pr-4 py-3 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-lg font-extrabold"
+                />
+              </div>
+              <span className="text-xs font-bold text-slate-400">円/月</span>
+            </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <div className="relative flex-1">
-              <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 font-bold">
-                ¥
-              </span>
-              <input
-                type="number"
-                inputMode="numeric"
-                value={budgetInput}
-                onChange={(e) => setBudgetInput(e.target.value)}
-                className="w-full pl-9 pr-4 py-3 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-lg font-extrabold"
-              />
+          <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
+            <div>
+              <h2 className="text-sm font-extrabold text-purple-700 dark:text-purple-300">
+                特別費枠（年間・イベント予算）
+              </h2>
+              <p className="text-[11px] text-slate-400 mt-1">
+                旅行・チケット代・家電買い替えなど突発的な特別費用の別枠予算です。
+              </p>
             </div>
-            <span className="text-xs font-bold text-slate-400">円/月</span>
+
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 font-bold">
+                  ¥
+                </span>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  value={specialBudgetInput}
+                  onChange={(e) => setSpecialBudgetInput(e.target.value)}
+                  className="w-full pl-9 pr-4 py-3 rounded-2xl bg-purple-50/50 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-800 text-lg font-extrabold"
+                />
+              </div>
+              <span className="text-xs font-bold text-slate-400">円/年</span>
+            </div>
+
+            <div className="rounded-2xl p-3 bg-purple-50/70 dark:bg-purple-950/30 text-xs space-y-1.5">
+              <div className="flex justify-between">
+                <span className="text-slate-600 dark:text-slate-300">
+                  {selectedYearMonth.slice(0, 4)}年の特別費累計
+                </span>
+                <span className="font-extrabold text-purple-700 dark:text-purple-300 tabular-nums">
+                  ¥{specialTotals.yearlySpecialExpense.toLocaleString()}
+                </span>
+              </div>
+              {specialBudgetAmt > 0 && (
+                <>
+                  <div className="h-2 rounded-full bg-purple-100 dark:bg-purple-900/50 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${
+                        specialPct > 100 ? 'bg-rose-500' : 'bg-purple-600'
+                      }`}
+                      style={{ width: `${Math.min(100, specialPct)}%` }}
+                    />
+                  </div>
+                  <div className="flex justify-between text-[11px] text-slate-500">
+                    <span>消化率 {specialPct}%</span>
+                    <span>
+                      残り ¥{Math.max(0, specialBudgetAmt - specialTotals.yearlySpecialExpense).toLocaleString()}
+                    </span>
+                  </div>
+                </>
+              )}
+            </div>
           </div>
 
           <button
             type="submit"
             className="w-full py-3.5 rounded-2xl bg-primary-600 hover:bg-primary-700 text-white font-bold text-sm shadow-lg shadow-primary-500/25 transition"
           >
-            {budgetSaved ? '保存しました ✓' : '月間総予算を保存'}
+            {budgetSaved ? '保存しました ✓' : '予算設定を保存'}
           </button>
         </form>
       </div>
@@ -861,6 +938,118 @@ export const SettingsPage: React.FC = () => {
             )}
           </div>
         </div>
+
+        {/* カード利用明細ごとの引き落とし予定月変更（反映遅延への対応） */}
+        {(() => {
+          const cardIdSet = new Set(cards.map((c) => c.id));
+          const cardTxList = transactions
+            .filter((tx) => {
+              if (!cardIdSet.has(tx.accountId) || tx.type !== 'expense') return false;
+              if (paymentCardFilter !== 'all' && tx.accountId !== paymentCardFilter) return false;
+              if (paymentMonthFilter !== 'all' && !tx.date.startsWith(paymentMonthFilter)) {
+                return false;
+              }
+              if (paymentSearch.trim()) {
+                const q = paymentSearch.trim().toLowerCase();
+                if (
+                  !tx.description.toLowerCase().includes(q) &&
+                  !String(tx.amount).includes(q)
+                ) {
+                  return false;
+                }
+              }
+              return true;
+            })
+            .sort((a, b) => b.date.localeCompare(a.date))
+            .slice(0, 30);
+
+          const buildMonthOptions = (baseYm: string) => {
+            const opts: string[] = [];
+            let cur = getPreviousYearMonth(baseYm);
+            for (let i = 0; i < 6; i++) {
+              opts.push(cur);
+              cur = getNextYearMonth(cur);
+            }
+            return opts;
+          };
+
+          return (
+            <div className="rounded-3xl p-4 bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 shadow-sm space-y-3">
+              <div>
+                <h2 className="text-sm font-extrabold text-slate-900 dark:text-slate-50">
+                  利用明細の引き落とし月変更
+                </h2>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  請求が翌月以降にズレた場合、明細ごとに引き落とし予定月を手動で移動できます
+                </p>
+              </div>
+
+              {cardTxList.length === 0 ? (
+                <p className="py-6 text-center text-xs text-slate-400">
+                  対象のカード利用明細はありません
+                </p>
+              ) : (
+                <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {cardTxList.map((tx) => {
+                    const cardAcc = accountMap.get(tx.accountId);
+                    if (!cardAcc) return null;
+                    const autoInfo = getEffectiveDebitInfoForCardTx(
+                      { ...tx, billingMonthOverride: undefined },
+                      cardAcc
+                    );
+                    const currentInfo = getEffectiveDebitInfoForCardTx(tx, cardAcc);
+                    const monthOptions = buildMonthOptions(autoInfo.billingYm);
+
+                    return (
+                      <div
+                        key={tx.id}
+                        className="py-3 flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-extrabold text-slate-800 dark:text-slate-100 truncate">
+                            {tx.description}
+                          </p>
+                          <p className="text-[11px] text-slate-400 mt-0.5">
+                            利用日 {tx.date} ・ {cardAcc.name} ・{' '}
+                            <span className="font-bold text-slate-700 dark:text-slate-200 tabular-nums">
+                              ¥{Math.round(Math.abs(tx.amount)).toLocaleString()}
+                            </span>
+                          </p>
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <select
+                            value={tx.billingMonthOverride || ''}
+                            onChange={(e) =>
+                              updateTransaction(tx.id, {
+                                billingMonthOverride: e.target.value || undefined,
+                              })
+                            }
+                            className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold ${
+                              tx.billingMonthOverride
+                                ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-300'
+                                : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                            }`}
+                            aria-label="引き落とし予定月"
+                          >
+                            <option value="">自動 ({autoInfo.billingYm})</option>
+                            {monthOptions.map((ym) => (
+                              <option key={ym} value={ym}>
+                                {ym.replace('-', '年')}月引落
+                              </option>
+                            ))}
+                          </select>
+                          <p className="text-[10px] text-slate-400 mt-0.5 tabular-nums">
+                            予定日: {currentInfo.debitDate}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })()}
       </div>
     );
   }

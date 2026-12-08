@@ -9,6 +9,7 @@ import {
   calculateLinkedCardBillingForBank,
   getMonthlyPlannedExpenses,
 } from '@/services/calculation/forecast';
+import { calculateSpecialExpenseTotals } from '@/services/calculation/balanceEngine';
 import { getTodayDateString } from '@/services/calculation/cardBilling';
 import {
   TrendingUp,
@@ -87,6 +88,11 @@ export const HomePage: React.FC = () => {
   const comparison = useMemo(
     () => calculateLastMonthComparison(transactions, selectedYearMonth, categoryNameMap),
     [transactions, selectedYearMonth, categoryNameMap]
+  );
+
+  const specialTotals = useMemo(
+    () => calculateSpecialExpenseTotals(transactions, selectedYearMonth),
+    [transactions, selectedYearMonth]
   );
 
   const forecastExpenseWithPlanned = monthlyCashFlow.expense + plannedSummary.total;
@@ -509,6 +515,16 @@ export const HomePage: React.FC = () => {
                 ¥{forecastExpenseWithPlanned.toLocaleString()}
               </span>
             </div>
+            {specialTotals.monthlySpecialExpense > 0 && (
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-purple-600 dark:text-purple-400 font-bold">
+                  特別費（月予算外・別枠）
+                </span>
+                <span className="font-extrabold text-purple-600 dark:text-purple-400 tabular-nums">
+                  ¥{specialTotals.monthlySpecialExpense.toLocaleString()}
+                </span>
+              </div>
+            )}
             <Link
               to="/forecast"
               className="inline-flex items-center gap-1 text-xs font-bold text-pink-500 hover:text-pink-600"

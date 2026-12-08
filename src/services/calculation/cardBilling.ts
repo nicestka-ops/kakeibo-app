@@ -66,17 +66,42 @@ export function getPaymentDateForClosing(
   return formatYearMonthDay(payYear, payMonth, paymentDay);
 }
 
+export function getEffectiveDebitInfoForCardTx(
+  tx: Transaction,
+  cardAccount: Account
+): { closingYm: string; debitDate: string; billingYm: string } {
+  const closingDay = cardAccount.closingDay ?? 31;
+  const paymentDay = cardAccount.paymentDay ?? 28;
+  const paymentMonthOffset = cardAccount.paymentMonthOffset ?? 1;
+
+  const { year, month } = getClosingPeriodForDate(tx.date, closingDay);
+  const autoClosingYm = `${year}-${String(month).padStart(2, '0')}`;
+
+  if (tx.billingMonthOverride && /^\d{4}-\d{2}$/.test(tx.billingMonthOverride)) {
+    const [oyStr, omStr] = tx.billingMonthOverride.split('-');
+    const debitDate = formatYearMonthDay(parseInt(oyStr, 10), parseInt(omStr, 10), paymentDay);
+    return {
+      closingYm: autoClosingYm,
+      debitDate,
+      billingYm: tx.billingMonthOverride,
+    };
+  }
+
+  const debitDate = getPaymentDateForClosing(year, month, paymentDay, paymentMonthOffset);
+  return {
+    closingYm: autoClosingYm,
+    debitDate,
+    billingYm: debitDate.slice(0, 7),
+  };
+}
+
 export function calculateCardBillingSummary(
   cardAccount: Account,
   transactions: Transaction[],
   asOfDate: string = getTodayDateString(),
   _categoryNameMap?: Map<string, string>
 ): CardBillingSummary {
-  const closingDay = cardAccount.closingDay ?? 31;
-  const paymentDay = cardAccount.paymentDay ?? 28;
-  const paymentMonthOffset = cardAccount.paymentMonthOffset ?? 1;
-
-  const cycleAmounts = new Map<string, number>();
+  const debitBuckets = new Map<string, { closingYm: string; debitDate: string; amount: number }>();
   const seenIds = new Set<string>();
   let manualPaymentTotal = 0;
 
@@ -101,13 +126,15 @@ export function calculateCardBillingSummary(
     }
 
     if (tx.type === 'expense') {
-      const { year, month } = getClosingPeriodForDate(tx.date, closingDay);
-      const closingYm = `${year}-${String(month).padStart(2, '0')}`;
-      cycleAmounts.set(closingYm, (cycleAmounts.get(closingYm) || 0) + amount);
+      const { closingYm, debitDate } = getEffectiveDebitInfoForCardTx(tx, cardAccount);
+      const bucket = debitBuckets.get(debitDate) || { closingYm, debitDate, amount: 0 };
+      bucket.amount += amount;
+      debitBuckets.set(debitDate, bucket);
     } else if (tx.type === 'income' || tx.type === 'adjustment') {
-      const { year, month } = getClosingPeriodForDate(tx.date, closingDay);
-      const closingYm = `${year}-${String(month).padStart(2, '0')}`;
-      cycleAmounts.set(closingYm, (cycleAmounts.get(closingYm) || 0) - amount);
+      const { closingYm, debitDate } = getEffectiveDebitInfoForCardTx(tx, cardAccount);
+      const bucket = debitBuckets.get(debitDate) || { closingYm, debitDate, amount: 0 };
+      bucket.amount -= amount;
+      debitBuckets.set(debitDate, bucket);
     } else if (tx.type === 'card_payment') {
       manualPaymentTotal += amount;
     }
@@ -117,23 +144,19 @@ export function calculateCardBillingSummary(
   let unpaidTotal = 0;
   const unpaidCycles: CardBillingCycle[] = [];
 
-  for (const [closingYm, rawAmount] of cycleAmounts.entries()) {
-    const amount = Math.max(0, rawAmount);
+  for (const bucket of debitBuckets.values()) {
+    const amount = Math.max(0, bucket.amount);
     if (amount === 0) continue;
 
-    const [yStr, mStr] = closingYm.split('-');
-    const debitDate = getPaymentDateForClosing(
-      parseInt(yStr, 10),
-      parseInt(mStr, 10),
-      paymentDay,
-      paymentMonthOffset
-    );
-
-    if (debitDate <= asOfDate) {
+    if (bucket.debitDate <= asOfDate) {
       rawDebitedTotal += amount;
     } else {
       unpaidTotal += amount;
-      unpaidCycles.push({ closingYm, debitDate, amount });
+      unpaidCycles.push({
+        closingYm: bucket.closingYm,
+        debitDate: bucket.debitDate,
+        amount,
+      });
     }
   }
 

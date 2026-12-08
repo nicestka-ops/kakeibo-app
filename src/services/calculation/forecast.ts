@@ -1,6 +1,6 @@
 import { Account, PlannedExpense, Transaction } from '@/types';
 import { calculateMonthlyCashFlow } from './balanceEngine';
-import { calculateCardBillingSummary, getClosingPeriodForDate, getTodayDateString } from './cardBilling';
+import { calculateCardBillingSummary, getTodayDateString } from './cardBilling';
 
 export interface MonthlyPlannedSummary {
   items: PlannedExpense[];
@@ -178,23 +178,17 @@ export function calculateLinkedCardBillingForBank(
 
   for (const card of linkedCards) {
     const summary = calculateCardBillingSummary(card, transactions, asOfDate, categoryNameMap);
-    const closingDay = card.closingDay ?? 31;
 
     for (const cycle of summary.unpaidCycles) {
-      // 当月締めより前の確定サイクル＝確定、当月以降のオープンサイクル＝速報
-      const { year, month } = getClosingPeriodForDate(asOfDate, closingDay);
-      const currentClosingYm = `${year}-${String(month).padStart(2, '0')}`;
-
-      if (cycle.closingYm < currentClosingYm) {
+      // 当月引き落とし予定＝確定、来月以降の引き落とし予定＝速報
+      const debitYm = cycle.debitDate.slice(0, 7);
+      if (debitYm <= currentYm) {
         confirmedAmount += cycle.amount;
         if (!nextDebitDate || cycle.debitDate < nextDebitDate) {
           nextDebitDate = cycle.debitDate;
         }
       } else {
         preliminaryAmount += cycle.amount;
-      }
-
-      if (cycle.debitDate.slice(0, 7) > currentYm) {
         followingMonthEstimate += cycle.amount;
       }
     }

@@ -35,11 +35,35 @@ export const EXCHANGE_CATEGORY_NAME = '両替';
 
 export function isExcludedFromCashFlow(
   tx: Transaction,
-  categoryNameMap?: Map<string, string>
+  categoryNameMap?: Map<string, string>,
+  includeSpecialExpense: boolean = false
 ): boolean {
+  if (!includeSpecialExpense && tx.isSpecialExpense) return true;
   if (!tx.categoryId || !categoryNameMap) return false;
   const catName = categoryNameMap.get(tx.categoryId)?.trim();
   return Boolean(catName && CASHFLOW_EXCLUDED_CATEGORY_NAMES.has(catName));
+}
+
+export function calculateSpecialExpenseTotals(
+  transactions: Transaction[],
+  yearMonth: string
+): { monthlySpecialExpense: number; yearlySpecialExpense: number } {
+  const yearPrefix = yearMonth.slice(0, 4);
+  let monthlySpecialExpense = 0;
+  let yearlySpecialExpense = 0;
+
+  for (const tx of transactions) {
+    if (!tx.isSpecialExpense || tx.type !== 'expense') continue;
+    const amt = Math.round(Math.abs(tx.amount));
+    if (tx.date.startsWith(yearPrefix)) {
+      yearlySpecialExpense += amt;
+    }
+    if (tx.date.startsWith(yearMonth)) {
+      monthlySpecialExpense += amt;
+    }
+  }
+
+  return { monthlySpecialExpense, yearlySpecialExpense };
 }
 
 export function isExchangeCategory(

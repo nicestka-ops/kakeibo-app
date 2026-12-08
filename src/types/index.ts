@@ -49,6 +49,8 @@ export interface Transaction {
   description: string;
   transferGroupId?: string; // transfer_out と transfer_in を紐付けるID
   linkedCardId?: string;    // クレジットカードと連携する口座ID
+  isSpecialExpense?: boolean; // 特別費（通常月の予算計算から除外）
+  billingMonthOverride?: string; // YYYY-MM 形式のカード引き落とし予定月オーバーライド
   memo?: string;
   isSample?: boolean;
   createdAt: string;
@@ -71,6 +73,7 @@ export interface MonthlyBudget {
   id: string;
   month: string; // YYYY-MM
   totalAmount: number;
+  specialBudgetAmount?: number; // 特別費枠（年間/イベント予算）
   categoryBudgets?: Record<string, number>;
   createdAt?: string;
   updatedAt?: string;

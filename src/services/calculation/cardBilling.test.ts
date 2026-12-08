@@ -1,5 +1,10 @@
 import { Account, Transaction } from '@/types';
-import { calculateAccountBalances, calculateCategoryBreakdown, calculateMonthlyCashFlow } from './balanceEngine';
+import {
+  calculateAccountBalances,
+  calculateCategoryBreakdown,
+  calculateMonthlyCashFlow,
+  calculateSpecialExpenseTotals,
+} from './balanceEngine';
 import { calculateCardBillingSummary } from './cardBilling';
 
 describe('cardBilling', () => {
@@ -311,5 +316,73 @@ describe('cardBilling', () => {
     const balances = calculateAccountBalances([bankAccount, cardAccount], txs, '2026-11-15');
     expect(balances['acc-bank']).toBe(100000 - 16119);
     expect(balances['acc-card']).toBe(-36050);
+  });
+
+  it('billingMonthOverride で引き落とし予定月を翌月以降へ移動できる', () => {
+    const txs: Transaction[] = [
+      {
+        id: 'tx-normal',
+        date: '2026-10-10',
+        type: 'expense',
+        amount: 10000,
+        accountId: 'acc-card',
+        description: '通常10月分',
+        createdAt: '2026-10-10T10:00:00Z',
+        updatedAt: '2026-10-10T10:00:00Z',
+      },
+      {
+        id: 'tx-delayed',
+        date: '2026-10-25',
+        type: 'expense',
+        amount: 25000,
+        accountId: 'acc-card',
+        description: '反映遅延で12月引落へ',
+        billingMonthOverride: '2026-12',
+        createdAt: '2026-10-25T10:00:00Z',
+        updatedAt: '2026-10-25T10:00:00Z',
+      },
+    ];
+
+    const summary = calculateCardBillingSummary(cardAccount, txs, '2026-11-15');
+    expect(summary.nextDebitDate).toBe('2026-11-28');
+    expect(summary.nextDebitAmount).toBe(10000);
+    expect(summary.unpaidCycles).toHaveLength(2);
+    expect(summary.unpaidCycles[1]).toMatchObject({
+      debitDate: '2026-12-28',
+      amount: 25000,
+    });
+  });
+
+  it('特別費 (isSpecialExpense) は通常月のキャッシュフローから除外され、別枠集計される', () => {
+    const txs: Transaction[] = [
+      {
+        id: 'tx-daily',
+        date: '2026-11-05',
+        type: 'expense',
+        amount: 3000,
+        accountId: 'acc-bank',
+        description: '食費',
+        createdAt: '2026-11-05T10:00:00Z',
+        updatedAt: '2026-11-05T10:00:00Z',
+      },
+      {
+        id: 'tx-trip',
+        date: '2026-11-10',
+        type: 'expense',
+        amount: 45000,
+        accountId: 'acc-card',
+        description: '旅行航空券',
+        isSpecialExpense: true,
+        createdAt: '2026-11-10T10:00:00Z',
+        updatedAt: '2026-11-10T10:00:00Z',
+      },
+    ];
+
+    const flow = calculateMonthlyCashFlow(txs, '2026-11');
+    expect(flow.expense).toBe(3000);
+
+    const special = calculateSpecialExpenseTotals(txs, '2026-11');
+    expect(special.monthlySpecialExpense).toBe(45000);
+    expect(special.yearlySpecialExpense).toBe(45000);
   });
 });

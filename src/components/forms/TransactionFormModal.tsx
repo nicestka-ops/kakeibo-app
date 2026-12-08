@@ -31,6 +31,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
   const [categoryId, setCategoryId] = useState<string>('');
   const [description, setDescription] = useState<string>('');
   const [memo, setMemo] = useState<string>('');
+  const [isSpecialExpense, setIsSpecialExpense] = useState<boolean>(false);
 
   const activeAccounts = accounts.filter((a) => a.isActive);
   const activeCategories = categories.filter((c) => c.isActive);
@@ -45,6 +46,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
       setCategoryId(initialTransaction.categoryId || '');
       setDescription(initialTransaction.description || '');
       setMemo(initialTransaction.memo || '');
+      setIsSpecialExpense(Boolean(initialTransaction.isSpecialExpense));
     } else {
       const today = new Date().toISOString().split('T')[0];
       setType(initialType);
@@ -60,6 +62,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
       setCategoryId(matchingCats[0]?.id || activeCategories[0]?.id || '');
       setDescription('');
       setMemo('');
+      setIsSpecialExpense(false);
     }
   }, [isOpen, initialTransaction, initialType, selectedYearMonth]);
 
@@ -128,6 +131,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
         categoryId: categoryId || undefined,
         description: baseDesc,
         memo: memo.trim() || undefined,
+        isSpecialExpense: type === 'expense' ? isSpecialExpense : false,
       });
     } else if (isTransfer) {
       addTransfer(
@@ -149,6 +153,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
         categoryId: categoryId || undefined,
         description: baseDesc,
         memo: memo.trim() || undefined,
+        isSpecialExpense: type === 'expense' ? isSpecialExpense : false,
       });
     }
     onClose();
@@ -361,6 +366,25 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
               className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-primary-500"
             />
           </div>
+
+          {type === 'expense' && (
+            <label className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-purple-50/70 dark:bg-purple-950/30 border border-purple-100 dark:border-purple-900/50 cursor-pointer">
+              <div>
+                <p className="text-xs font-extrabold text-purple-900 dark:text-purple-100">
+                  特別費（月予算外）
+                </p>
+                <p className="text-[10px] text-purple-600 dark:text-purple-300">
+                  旅行・チケット代など通常の月間予算から除外して別枠管理します
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={isSpecialExpense}
+                onChange={(e) => setIsSpecialExpense(e.target.checked)}
+                className="w-4 h-4 rounded accent-purple-600 shrink-0"
+              />
+            </label>
+          )}
 
           <div className="flex items-center gap-2 pt-1">
             {isEditMode && initialTransaction && (
