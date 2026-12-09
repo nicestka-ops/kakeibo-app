@@ -9,8 +9,21 @@ import {
   calculateLinkedCardBillingForBank,
   getMonthlyPlannedExpenses,
 } from '@/services/calculation/forecast';
-import { calculateSpecialExpenseTotals } from '@/services/calculation/balanceEngine';
+import {
+  calculateSpecialExpenseTotals,
+  generateAssetTrend,
+  generateMonthlyTrend,
+} from '@/services/calculation/balanceEngine';
 import { getTodayDateString } from '@/services/calculation/cardBilling';
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  ResponsiveContainer,
+  CartesianGrid,
+} from 'recharts';
 import {
   TrendingUp,
   TrendingDown,
@@ -28,6 +41,9 @@ import {
   Sparkles,
   ArrowUpDown,
   CreditCard,
+  Eye,
+  EyeOff,
+  BarChart3,
 } from 'lucide-react';
 
 function getAccountIcon(type: string, name: string) {
@@ -56,6 +72,9 @@ export const HomePage: React.FC = () => {
   } = useApp();
   const { customColors } = useTheme();
 
+  // 金額表示／非表示トグル
+  const [hideAmounts, setHideAmounts] = useState(false);
+
   // 2枚スタックカード（「今月の収支」「先月対決」）の状態管理
   const [activeHero, setActiveHero] = useState<HeroCardId>('summary');
   const [isSwappingHero, setIsSwappingHero] = useState(false);
@@ -77,7 +96,7 @@ export const HomePage: React.FC = () => {
   }, []);
 
   const handleSwapHeroCards = () => {
-    if (isSwappingHero) return; // 連続タップによる表示崩れを防止
+    if (isSwappingHero) return;
     setIsSwappingHero(true);
     setActiveHero((prev) => (prev === 'summary' ? 'battle' : 'summary'));
     swapTimerRef.current = window.setTimeout(() => {
@@ -90,6 +109,10 @@ export const HomePage: React.FC = () => {
   const accountMap = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
 
   const todayStr = getTodayDateString();
+  const [yearStr, monthStr] = selectedYearMonth.split('-');
+  const displayYear = parseInt(yearStr, 10);
+  const displayMonth = parseInt(monthStr, 10);
+
   const plannedSummary = useMemo(
     () => getMonthlyPlannedExpenses(plannedExpenses, selectedYearMonth),
     [plannedExpenses, selectedYearMonth]
@@ -110,6 +133,22 @@ export const HomePage: React.FC = () => {
     [transactions, selectedYearMonth]
   );
 
+  // 既存の計算関数をそのまま利用した支出推移＆総資産前月比
+  const monthlyExpenseTrend = useMemo(
+    () =>
+      generateMonthlyTrend(transactions, 6, categoryNameMap).map((d) => ({
+        ...d,
+        label: `${parseInt(d.month.slice(5), 10)}月`,
+      })),
+    [transactions, categoryNameMap]
+  );
+
+  const assetDeltaFromPrevMonth = useMemo(() => {
+    const pts = generateAssetTrend(accounts, transactions, 2, categoryNameMap);
+    if (pts.length < 2) return 0;
+    return pts[1].totalAssets - pts[0].totalAssets;
+  }, [accounts, transactions, categoryNameMap]);
+
   const forecastExpenseWithPlanned = monthlyCashFlow.expense + plannedSummary.total;
   const forecastNetWithPlanned = monthlyCashFlow.income - forecastExpenseWithPlanned;
 
@@ -117,6 +156,7 @@ export const HomePage: React.FC = () => {
     () =>
       accounts
         .filter((a) => a.isActive && a.type !== 'credit_card')
+        .sort((a) => a.sortOrder ?? 0)
         .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)),
     [accounts]
   );
@@ -227,8 +267,11 @@ export const HomePage: React.FC = () => {
 
   const budgetTarget = budget.totalAmount || 0;
   const budgetDiff = budgetTarget > 0 ? budgetTarget - forecast.estimatedExpense : null;
+  const savingsRate =
+    monthlyCashFlow.income > 0
+      ? Math.round((monthlyCashFlow.netSavings / monthlyCashFlow.income) * 100)
+      : 0;
 
-  // 先月対決の数値（実績 / 予測 切替対応）
   const battleCurrentVal =
     battleMetric === 'expense'
       ? battleMode === 'forecast'
@@ -249,11 +292,118 @@ export const HomePage: React.FC = () => {
   const summaryDisplayExpense =
     summaryTab === 'actual' ? monthlyCashFlow.expense : forecastExpenseWithPlanned;
 
+  const maskText = (formatted: string) => (hideAmounts ? '¥••••••' : formatted);
+
   return (
-    <div className="space-y-5">
-      {/* 最重要：2枚スタックカード（「今月の収支」＆「先月対決」重なり・待機浮遊・タップ前後入れ替え） */}
-      <div className="pt-12 grid grid-cols-1 items-start relative">
-        {/* カード1: 今月の収支（青色グラデーション） */}
+    <div className="space-y-5 pb-4">
+      {/* ① ヘッダー・挨拶 */}
+      <div className="flex items-center justify-between gap-3 pt-1 animate-fadeIn">
+        <div>
+          <p className="text-[11px] font-bold tracking-wider uppercase text-[#8490A3] dark:text-slate-400">
+            {displayYear}年 {displayMonth}月
+          </p>
+          <h1 className="text-xl sm:text-2xl font-extrabold text-[#172033] dark:text-slate-50 tracking-tight mt-0.5">
+            おかえりなさい
+          </h1>
+          <p className="text-xs text-[#8490A3] dark:text-slate-400">
+            資産状況と今月のキャッシュフローをひと目で確認
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setHideAmounts((prev) => !prev)}
+          className="w-10 h-10 rounded-2xl bg-white dark:bg-[#151E2F] border border-slate-200/80 dark:border-slate-700/60 shadow-sm flex items-center justify-center text-[#172033] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 active:scale-95 transition shrink-0"
+          aria-label={hideAmounts ? '金額を表示' : '金額を非表示'}
+          title={hideAmounts ? '金額を表示' : '金額を非表示'}
+        >
+          {hideAmounts ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+        </button>
+      </div>
+
+      {/* ② 濃紺の総資産メインカード */}
+      <div
+        className="rounded-3xl p-5 sm:p-6 text-white relative overflow-hidden shadow-[0_20px_44px_-16px_rgba(15,23,42,0.55)] border border-slate-700/60 animate-stagger-1"
+        style={{
+          background: 'linear-gradient(135deg, #0F172A 0%, #1E293B 58%, #0B1324 100%)',
+        }}
+      >
+        {/* さりげない光沢アクセント */}
+        <div className="pointer-events-none absolute -top-24 -right-20 w-64 h-64 rounded-full bg-emerald-400/10 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-24 -left-16 w-52 h-52 rounded-full bg-blue-400/10 blur-3xl" />
+
+        <div className="relative z-10 flex items-center justify-between gap-2">
+          <span className="text-xs font-bold tracking-wide text-slate-300">総資産残高</span>
+          <span
+            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold tabular-nums ${
+              assetDeltaFromPrevMonth >= 0
+                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
+                : 'bg-rose-500/20 text-rose-300 border border-rose-400/30'
+            }`}
+          >
+            <span>前月比</span>
+            <span>
+              {hideAmounts
+                ? '••••'
+                : `${assetDeltaFromPrevMonth >= 0 ? '+' : '-'}¥${Math.abs(
+                    assetDeltaFromPrevMonth
+                  ).toLocaleString()}`}
+            </span>
+          </span>
+        </div>
+
+        <div className="relative z-10 mt-2 mb-5">
+          {hideAmounts ? (
+            <span className="text-4xl sm:text-[42px] font-extrabold tracking-tight tabular-nums">
+              ¥••••••
+            </span>
+          ) : (
+            <AnimatedNumber
+              value={totalAssets}
+              prefix="¥"
+              className="text-4xl sm:text-[42px] font-extrabold tracking-tight leading-none"
+            />
+          )}
+          <p className="text-[11px] text-slate-400 mt-1.5 tabular-nums">
+            利用可能残高（予定控除後）:{' '}
+            <span className="text-slate-200 font-bold">
+              {maskText(`¥${totalAvailable.toLocaleString()}`)}
+            </span>
+          </p>
+        </div>
+
+        <div className="relative z-10 grid grid-cols-2 gap-3 pt-4 border-t border-white/10">
+          <div className="rounded-2xl bg-white/5 px-3.5 py-2.5 border border-white/10">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-300">
+              <span className="w-2 h-2 rounded-full bg-emerald-400" />
+              <span>今月の収入</span>
+            </div>
+            <p className="text-base sm:text-lg font-extrabold text-emerald-400 tabular-nums mt-0.5">
+              {hideAmounts ? (
+                '¥••••'
+              ) : (
+                <AnimatedNumber value={monthlyCashFlow.income} prefix="+¥" />
+              )}
+            </p>
+          </div>
+          <div className="rounded-2xl bg-white/5 px-3.5 py-2.5 border border-white/10">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-300">
+              <span className="w-2 h-2 rounded-full bg-slate-300" />
+              <span>今月の支出</span>
+            </div>
+            <p className="text-base sm:text-lg font-extrabold text-white tabular-nums mt-0.5">
+              {hideAmounts ? (
+                '¥••••'
+              ) : (
+                <AnimatedNumber value={monthlyCashFlow.expense} prefix="¥" />
+              )}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* ③ 2枚のスタックカード（「今月の収支」＆「先月対決」※重なり・上下浮遊・タップ入替を維持） */}
+      <div className="pt-12 grid grid-cols-1 items-start relative animate-stagger-2">
+        {/* カード1: 今月の収支（青色カード） */}
         <div
           onClick={handleSwapHeroCards}
           role="button"
@@ -265,9 +415,9 @@ export const HomePage: React.FC = () => {
             gridArea: '1 / 1',
             background: `linear-gradient(135deg, ${customColors.summary} 0%, #1D4ED8 100%)`,
           }}
-          className={`min-h-[252px] sm:min-h-[272px] flex flex-col justify-between rounded-3xl p-5 sm:p-6 text-white cursor-pointer select-none relative overflow-hidden border border-white/20 ${
+          className={`min-h-[244px] sm:min-h-[260px] flex flex-col justify-between rounded-3xl p-5 sm:p-6 text-white cursor-pointer select-none relative overflow-hidden border border-white/20 ${
             isSummaryFront
-              ? `z-20 shadow-[0_22px_44px_-14px_rgba(37,99,235,0.45)] ${
+              ? `z-20 shadow-[0_20px_40px_-14px_rgba(37,99,235,0.42)] ${
                   isSwappingHero ? 'animate-cardBringFront' : 'animate-floatFront'
                 }`
               : `z-10 shadow-lg opacity-95 ${
@@ -275,8 +425,7 @@ export const HomePage: React.FC = () => {
                 }`
           }`}
         >
-          {/* 繊細なガラス光沢ハイライト */}
-          <div className="pointer-events-none absolute -top-20 -right-20 w-56 h-56 rounded-full bg-white/15 blur-2xl" />
+          <div className="pointer-events-none absolute -top-20 -right-20 w-52 h-52 rounded-full bg-white/15 blur-2xl" />
 
           <div className="flex items-center justify-between gap-2 relative z-10">
             <div className="flex items-center gap-1.5">
@@ -319,11 +468,16 @@ export const HomePage: React.FC = () => {
           </div>
 
           <div className="relative z-10 my-2">
-            <AnimatedNumber
-              value={summaryDisplayNet}
-              prefix="¥"
-              className="text-4xl sm:text-[42px] font-extrabold tracking-tight leading-none"
-            />
+            {hideAmounts ? (
+              <span className="text-3xl sm:text-4xl font-extrabold tabular-nums">¥••••</span>
+            ) : (
+              <AnimatedNumber
+                value={summaryDisplayNet}
+                prefix="¥"
+                showSign
+                className="text-3xl sm:text-4xl font-extrabold tracking-tight leading-none"
+              />
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-3 relative z-10">
@@ -332,8 +486,8 @@ export const HomePage: React.FC = () => {
                 <TrendingUp className="w-3.5 h-3.5 text-emerald-300" />
                 <span>収入</span>
               </div>
-              <p className="text-base sm:text-lg font-extrabold mt-0.5">
-                <AnimatedNumber value={monthlyCashFlow.income} prefix="¥" />
+              <p className="text-base font-extrabold mt-0.5 tabular-nums">
+                {maskText(`¥${monthlyCashFlow.income.toLocaleString()}`)}
               </p>
             </div>
             <div className="rounded-2xl bg-white/15 fintech-glass border border-white/15 px-3.5 py-2.5">
@@ -341,13 +495,13 @@ export const HomePage: React.FC = () => {
                 <TrendingDown className="w-3.5 h-3.5 text-pink-300" />
                 <span>{summaryTab === 'actual' ? '支出' : '支出 (予測)'}</span>
               </div>
-              <p className="text-base sm:text-lg font-extrabold mt-0.5">
-                <AnimatedNumber value={summaryDisplayExpense} prefix="¥" />
+              <p className="text-base font-extrabold mt-0.5 tabular-nums">
+                {maskText(`¥${summaryDisplayExpense.toLocaleString()}`)}
               </p>
             </div>
           </div>
 
-          <div className="relative z-10 mt-2.5">
+          <div className="relative z-10 mt-2">
             {summaryTab === 'forecast' ? (
               <div className="pt-2 border-t border-white/15 text-[11px] text-white/90 space-y-0.5">
                 <p className="font-semibold">
@@ -369,7 +523,7 @@ export const HomePage: React.FC = () => {
           </div>
         </div>
 
-        {/* カード2: 先月対決（白色プレミアムカード） */}
+        {/* カード2: 先月対決（白色カード） */}
         <div
           onClick={handleSwapHeroCards}
           role="button"
@@ -378,9 +532,9 @@ export const HomePage: React.FC = () => {
             if (e.key === 'Enter' || e.key === ' ') handleSwapHeroCards();
           }}
           style={{ gridArea: '1 / 1' }}
-          className={`min-h-[252px] sm:min-h-[272px] flex flex-col justify-between rounded-3xl p-5 sm:p-6 bg-white dark:bg-[#151E2F] border border-slate-200/80 dark:border-slate-700/60 cursor-pointer select-none space-y-3 ${
+          className={`min-h-[244px] sm:min-h-[260px] flex flex-col justify-between rounded-3xl p-5 sm:p-6 bg-white dark:bg-[#151E2F] border border-slate-200/80 dark:border-slate-700/60 cursor-pointer select-none space-y-3 ${
             !isSummaryFront
-              ? `z-20 shadow-[0_22px_44px_-14px_rgba(23,32,51,0.18)] dark:shadow-[0_22px_44px_-14px_rgba(0,0,0,0.55)] ${
+              ? `z-20 shadow-[0_20px_40px_-14px_rgba(23,32,51,0.16)] dark:shadow-[0_20px_40px_-14px_rgba(0,0,0,0.55)] ${
                   isSwappingHero ? 'animate-cardBringFront' : 'animate-floatFront'
                 }`
               : `z-10 shadow-md opacity-95 ${
@@ -482,10 +636,10 @@ export const HomePage: React.FC = () => {
                   {battleMode === 'forecast' ? '・予定込' : ''}）
                 </span>
                 <span className="font-extrabold text-[#172033] dark:text-slate-100 tabular-nums">
-                  {battleCurrentVal.toLocaleString()} 円
+                  {maskText(`${battleCurrentVal.toLocaleString()} 円`)}
                 </span>
               </div>
-              <div className="h-3 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+              <div className="h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
                 <div
                   className="h-full rounded-full transition-all duration-500 ease-out"
                   style={{
@@ -502,10 +656,10 @@ export const HomePage: React.FC = () => {
                   先月（同日まで）
                 </span>
                 <span className="font-bold text-[#8490A3] dark:text-slate-400 tabular-nums">
-                  {battlePrevVal.toLocaleString()} 円
+                  {maskText(`${battlePrevVal.toLocaleString()} 円`)}
                 </span>
               </div>
-              <div className="h-3 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+              <div className="h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
                 <div
                   className="h-full rounded-full bg-slate-300 dark:bg-slate-600 transition-all duration-500 ease-out"
                   style={{
@@ -522,8 +676,139 @@ export const HomePage: React.FC = () => {
         </div>
       </div>
 
-      {/* 予測＆カード支払い予定（iPad/PCでは2カラム表示） */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 animate-stagger-1">
+      {/* ④ 収支サマリー小カード ＆ 支出推移棒グラフ */}
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-4 animate-stagger-3">
+        {/* 収支サマリー小カード群 */}
+        <div className="md:col-span-5 grid grid-cols-2 gap-3">
+          <div className="rounded-3xl p-4 bg-slate-100/80 dark:bg-[#151E2F] border border-slate-200/70 dark:border-slate-700/50 flex flex-col justify-between">
+            <span className="text-[11px] font-bold text-[#8490A3] dark:text-slate-400">
+              通常収支（実績）
+            </span>
+            <p
+              className={`text-lg font-extrabold tabular-nums mt-1 ${
+                monthlyCashFlow.netSavings >= 0
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : 'text-rose-500'
+              }`}
+            >
+              {hideAmounts
+                ? '¥••••'
+                : `${monthlyCashFlow.netSavings >= 0 ? '+' : '-'}¥${Math.abs(
+                    monthlyCashFlow.netSavings
+                  ).toLocaleString()}`}
+            </p>
+            <span className="text-[10px] text-[#8490A3] mt-1">
+              貯蓄率 {monthlyCashFlow.income > 0 ? `${savingsRate}%` : '—'}
+            </span>
+          </div>
+
+          <div className="rounded-3xl p-4 bg-slate-100/80 dark:bg-[#151E2F] border border-slate-200/70 dark:border-slate-700/50 flex flex-col justify-between">
+            <span className="text-[11px] font-bold text-[#8490A3] dark:text-slate-400">
+              予定込み収支
+            </span>
+            <p
+              className={`text-lg font-extrabold tabular-nums mt-1 ${
+                forecastNetWithPlanned >= 0
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : 'text-rose-500'
+              }`}
+            >
+              {hideAmounts
+                ? '¥••••'
+                : `${forecastNetWithPlanned >= 0 ? '+' : '-'}¥${Math.abs(
+                    forecastNetWithPlanned
+                  ).toLocaleString()}`}
+            </p>
+            <span className="text-[10px] text-[#8490A3] mt-1">
+              予定 {plannedSummary.items.length}件 反映
+            </span>
+          </div>
+
+          <div className="col-span-2 rounded-3xl p-4 bg-slate-100/80 dark:bg-[#151E2F] border border-slate-200/70 dark:border-slate-700/50 flex items-center justify-between">
+            <div>
+              <p className="text-[11px] font-bold text-[#8490A3] dark:text-slate-400">
+                1日平均支出（{forecast.elapsedDays}日経過）
+              </p>
+              <p className="text-base font-extrabold text-[#172033] dark:text-slate-100 tabular-nums mt-0.5">
+                {maskText(`¥${forecast.dailyAvg.toLocaleString()}`)} / 日
+              </p>
+            </div>
+            {specialTotals.monthlySpecialExpense > 0 && (
+              <div className="text-right">
+                <p className="text-[10px] font-bold text-purple-600 dark:text-purple-400">
+                  特別費（別枠）
+                </p>
+                <p className="text-xs font-extrabold text-purple-600 dark:text-purple-400 tabular-nums">
+                  {maskText(`¥${specialTotals.monthlySpecialExpense.toLocaleString()}`)}
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* 支出推移棒グラフ（既存 generateMonthlyTrend 使用） */}
+        <div className="md:col-span-7 rounded-3xl p-4 sm:p-5 bg-white dark:bg-[#151E2F] border border-slate-200/70 dark:border-slate-700/50 shadow-[0_2px_14px_-4px_rgba(23,32,51,0.06)] space-y-2.5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="w-7 h-7 rounded-xl bg-slate-900 dark:bg-slate-800 text-white flex items-center justify-center">
+                <BarChart3 className="w-3.5 h-3.5" />
+              </div>
+              <div>
+                <h2 className="text-xs font-extrabold text-[#172033] dark:text-slate-50">
+                  支出推移（直近6ヶ月）
+                </h2>
+                <p className="text-[10px] text-[#8490A3]">月別の通常支出</p>
+              </div>
+            </div>
+            <Link
+              to="/analytics/trend"
+              className="text-[11px] font-bold text-primary-600 hover:underline inline-flex items-center gap-0.5"
+            >
+              <span>詳細</span>
+              <ChevronRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+
+          <div className="h-36">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={monthlyExpenseTrend} margin={{ top: 6, right: 6, left: -18, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                <XAxis
+                  dataKey="label"
+                  tick={{ fontSize: 10, fill: '#8490A3' }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  tick={{ fontSize: 10, fill: '#8490A3' }}
+                  axisLine={false}
+                  tickLine={false}
+                  tickFormatter={(v) => (v >= 10000 ? `${Math.round(v / 10000)}万` : `${v}`)}
+                />
+                <Tooltip
+                  formatter={(v: number) => [`¥${v.toLocaleString()}`, '支出']}
+                  contentStyle={{
+                    borderRadius: 12,
+                    border: 'none',
+                    boxShadow: '0 4px 14px rgba(15,23,42,0.12)',
+                    fontSize: '12px',
+                  }}
+                />
+                <Bar
+                  dataKey="expense"
+                  name="支出"
+                  fill="#0F172A"
+                  className="dark:fill-blue-500"
+                  radius={[6, 6, 0, 0]}
+                />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      </div>
+
+      {/* ⑤ その他の既存情報（月末支出予測・カード支払い予定） */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 animate-stagger-4">
         {/* 月末支出予測 */}
         <div className="fintech-card rounded-3xl border overflow-hidden">
           <button
@@ -543,11 +828,9 @@ export const HomePage: React.FC = () => {
                   月末支出予測
                 </p>
                 <div className="flex items-center gap-2 mt-0.5">
-                  <AnimatedNumber
-                    value={forecast.estimatedExpense}
-                    prefix="¥"
-                    className="text-lg font-extrabold text-[#172033] dark:text-slate-50"
-                  />
+                  <span className="text-lg font-extrabold text-[#172033] dark:text-slate-50 tabular-nums">
+                    {maskText(`¥${forecast.estimatedExpense.toLocaleString()}`)}
+                  </span>
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-pink-50 dark:bg-pink-950/50 text-pink-600 dark:text-pink-400">
                     {forecast.isFinalized ? '確定' : '推定'}
                   </span>
@@ -585,19 +868,9 @@ export const HomePage: React.FC = () => {
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-[#8490A3]">予定込み支出（実績＋未完了予定）</span>
                   <span className="font-extrabold text-amber-600 tabular-nums">
-                    ¥{forecastExpenseWithPlanned.toLocaleString()}
+                    {maskText(`¥${forecastExpenseWithPlanned.toLocaleString()}`)}
                   </span>
                 </div>
-                {specialTotals.monthlySpecialExpense > 0 && (
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-purple-600 dark:text-purple-400 font-bold">
-                      特別費（月予算外・別枠）
-                    </span>
-                    <span className="font-extrabold text-purple-600 dark:text-purple-400 tabular-nums">
-                      ¥{specialTotals.monthlySpecialExpense.toLocaleString()}
-                    </span>
-                  </div>
-                )}
                 <Link
                   to="/forecast"
                   className="inline-flex items-center gap-1 text-xs font-bold text-pink-500 hover:text-pink-600"
@@ -610,7 +883,7 @@ export const HomePage: React.FC = () => {
           </div>
         </div>
 
-        {/* 今月支払い予定額（カード） */}
+        {/* クレジットカード支払い予定 */}
         {primaryCardBankInfo && (
           <div className="fintech-card rounded-3xl border overflow-hidden">
             <div className="p-4 flex items-center justify-between gap-2">
@@ -632,10 +905,10 @@ export const HomePage: React.FC = () => {
                     </p>
                     <div className="flex items-center gap-2.5 mt-0.5 text-xs tabular-nums flex-wrap">
                       <span className="font-extrabold text-amber-600 dark:text-amber-400">
-                        確定 ¥{primaryCardBankInfo.confirmed.toLocaleString()}
+                        確定 {maskText(`¥${primaryCardBankInfo.confirmed.toLocaleString()}`)}
                       </span>
                       <span className="font-bold text-amber-500/85">
-                        速報 ¥{primaryCardBankInfo.preliminary.toLocaleString()}
+                        速報 {maskText(`¥${primaryCardBankInfo.preliminary.toLocaleString()}`)}
                       </span>
                     </div>
                   </div>
@@ -644,11 +917,9 @@ export const HomePage: React.FC = () => {
                 <div className="flex items-center gap-2 shrink-0">
                   <div className="text-right">
                     <p className="text-[10px] text-[#8490A3]">支払後</p>
-                    <AnimatedNumber
-                      value={primaryCardBankInfo.afterConfirmed}
-                      prefix="¥"
-                      className="text-sm font-extrabold text-emerald-600 dark:text-emerald-400"
-                    />
+                    <span className="text-sm font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                      {maskText(`¥${primaryCardBankInfo.afterConfirmed.toLocaleString()}`)}
+                    </span>
                   </div>
                   <ChevronDown
                     className={`w-4 h-4 text-[#8490A3] transition-transform duration-300 ${
@@ -680,13 +951,13 @@ export const HomePage: React.FC = () => {
                   <div className="flex justify-between text-[#8490A3]">
                     <span>{primaryCardBankInfo.bankAcc.name} 現在残高</span>
                     <span className="font-bold text-[#172033] dark:text-slate-100 tabular-nums">
-                      ¥{primaryCardBankInfo.bankBal.toLocaleString()}
+                      {maskText(`¥${primaryCardBankInfo.bankBal.toLocaleString()}`)}
                     </span>
                   </div>
                   <div className="flex justify-between text-[#8490A3]">
                     <span>来月支払い後見込み（確定＋速報控除）</span>
                     <span className="font-bold text-[#172033] dark:text-slate-100 tabular-nums">
-                      ¥{primaryCardBankInfo.afterNextMonth.toLocaleString()}
+                      {maskText(`¥${primaryCardBankInfo.afterNextMonth.toLocaleString()}`)}
                     </span>
                   </div>
                 </div>
@@ -696,21 +967,21 @@ export const HomePage: React.FC = () => {
         )}
       </div>
 
-      {/* 口座残高 */}
-      <div className="space-y-3 animate-stagger-2">
+      {/* 口座残高・利用可能残高 */}
+      <div className="space-y-3 animate-stagger-5">
         <div className="flex items-end justify-between px-0.5">
           <h2 className="text-sm font-extrabold text-[#172033] dark:text-slate-50 tracking-tight">
             口座残高
           </h2>
           <div className="text-right">
             <p className="text-[10px] text-[#8490A3] tabular-nums">
-              総資産 ¥{totalAssets.toLocaleString()}
+              総資産 {maskText(`¥${totalAssets.toLocaleString()}`)}
             </p>
             <p
-              className="text-lg font-extrabold leading-tight"
+              className="text-lg font-extrabold leading-tight tabular-nums"
               style={{ color: customColors.assets }}
             >
-              利用可能 <AnimatedNumber value={totalAvailable} prefix="¥" />
+              利用可能 {maskText(`¥${totalAvailable.toLocaleString()}`)}
             </p>
           </div>
         </div>
@@ -752,10 +1023,10 @@ export const HomePage: React.FC = () => {
                   className="text-base font-extrabold tabular-nums"
                   style={{ color: customColors.assets }}
                 >
-                  ¥{available.toLocaleString()}
+                  {maskText(`¥${available.toLocaleString()}`)}
                 </p>
                 <p className="text-[10px] text-[#8490A3] tabular-nums mt-0.5 truncate">
-                  現在 ¥{currentBal.toLocaleString()}
+                  現在 {maskText(`¥${currentBal.toLocaleString()}`)}
                   {deduction > 0 ? ` / 控除 -${deduction.toLocaleString()}` : ''}
                 </p>
               </button>
@@ -789,7 +1060,7 @@ export const HomePage: React.FC = () => {
                     <div className="flex justify-between">
                       <span className="text-[#8490A3]">現在残高</span>
                       <span className="font-bold tabular-nums">
-                        ¥{currentBal.toLocaleString()}
+                        {maskText(`¥${currentBal.toLocaleString()}`)}
                       </span>
                     </div>
                     <div className="flex justify-between">
@@ -804,7 +1075,7 @@ export const HomePage: React.FC = () => {
                         className="font-extrabold tabular-nums"
                         style={{ color: customColors.assets }}
                       >
-                        ¥{detail.availableBalance.toLocaleString()}
+                        {maskText(`¥${detail.availableBalance.toLocaleString()}`)}
                       </span>
                     </div>
                   </div>
@@ -815,8 +1086,8 @@ export const HomePage: React.FC = () => {
         </div>
       </div>
 
-      {/* イベント貯金＆最近の取引（PCでは2カラムで整理） */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 animate-stagger-3">
+      {/* イベント貯金＆最近の取引 */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {enrichedSavingsGoals.length > 0 && (
           <div className="lg:col-span-5 space-y-2.5">
             <div className="flex items-center justify-between px-0.5">
@@ -858,7 +1129,6 @@ export const HomePage: React.FC = () => {
                       </div>
                     </div>
 
-                    {/* 円形達成率ゲージ */}
                     <div className="relative w-10 h-10 flex items-center justify-center shrink-0">
                       <svg className="w-10 h-10 -rotate-90" viewBox="0 0 40 40">
                         <circle
@@ -958,7 +1228,9 @@ export const HomePage: React.FC = () => {
                       }`}
                     >
                       {isPositive ? '+' : '-'}
-                      {Math.round(Math.abs(tx.amount)).toLocaleString()} 円
+                      {hideAmounts
+                        ? '••••'
+                        : `${Math.round(Math.abs(tx.amount)).toLocaleString()} 円`}
                     </span>
                   </div>
                 );
