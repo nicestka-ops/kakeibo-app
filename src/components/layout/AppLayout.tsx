@@ -77,7 +77,7 @@ export const AppLayout: React.FC = () => {
   };
 
   return (
-    <div className="flex min-h-screen bg-[#F5F6FA] dark:bg-slate-950 overflow-x-hidden">
+    <div className="flex min-h-screen bg-[#F5F6FA] dark:bg-[#080D18] overflow-x-hidden">
       {/* Mobile sidebar overlay */}
       {sidebarOpen && (
         <div

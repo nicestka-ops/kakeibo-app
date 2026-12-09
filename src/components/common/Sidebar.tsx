@@ -85,14 +85,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
 
   return (
     <aside
-      className={`fixed inset-y-0 left-0 z-50 w-72 lg:static lg:w-64 lg:translate-x-0 lg:z-auto flex flex-col bg-white dark:bg-slate-900 border-r border-slate-100 dark:border-slate-800 p-4 shrink-0 transform transition-transform duration-200 ease-in-out ${
+      className={`fixed inset-y-0 left-0 z-50 w-72 lg:static lg:w-64 lg:translate-x-0 lg:z-auto flex flex-col bg-white/95 dark:bg-[#0F172A]/95 fintech-glass border-r border-slate-200/70 dark:border-slate-800/80 p-4 shrink-0 transform transition-transform duration-200 ease-out ${
         isOpen ? 'translate-x-0' : '-translate-x-full'
       }`}
       aria-label="メインナビゲーション"
     >
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-3 px-3 py-2 lg:py-3">
-          <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-400 flex items-center justify-center text-white shadow-lg shadow-emerald-500/20">
+          <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-primary-600 to-blue-400 flex items-center justify-center text-white shadow-lg shadow-primary-500/25">
             <Wallet className="w-5 h-5" />
           </div>
           <div>

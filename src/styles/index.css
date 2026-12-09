@@ -21,12 +21,27 @@
   --color-assets: #7047FF;
   --color-planned: #F59E0B;
   --color-budget: #22C55E;
+
+  --bg-app: #F5F6FA;
+  --bg-card: #FFFFFF;
+  --text-main: #172033;
+  --text-sub: #8490A3;
+  --border-subtle: rgba(203, 213, 225, 0.55);
+}
+
+.dark {
+  --bg-app: #080D18;
+  --bg-card: #151E2F;
+  --text-main: #F8FAFC;
+  --text-sub: #94A3B8;
+  --border-subtle: rgba(51, 65, 85, 0.55);
 }
 
 @layer base {
   body {
-    @apply min-h-screen bg-[#F5F6FA] text-slate-900 transition-colors duration-200 dark:bg-slate-950 dark:text-slate-100;
+    @apply min-h-screen bg-[#F5F6FA] text-[#172033] transition-colors duration-200 dark:bg-[#080D18] dark:text-[#F8FAFC];
     font-family: -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Segoe UI', Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
   }
 
   html {
@@ -63,6 +78,20 @@
   }
   .pt-safe {
     padding-top: env(safe-area-inset-top);
+  }
+
+  .fintech-card {
+    background-color: var(--bg-card);
+    border-color: var(--border-subtle);
+    box-shadow: 0 2px 14px -4px rgba(23, 32, 51, 0.06);
+  }
+  .dark .fintech-card {
+    box-shadow: 0 6px 22px -6px rgba(0, 0, 0, 0.42);
+  }
+
+  .fintech-glass {
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
   }
 }
 
@@ -117,16 +146,76 @@
   100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); filter: blur(0); }
 }
 
+/* 2枚スタックカード：入れ替えアニメーション */
 @keyframes cardBringFront {
-  0% { transform: translate3d(0, -48px, 0) scale(0.94); }
-  45% { transform: translate3d(0, 22px, 0) scale(1.03); }
-  100% { transform: translate3d(0, 0, 0) scale(1); }
+  0% {
+    transform: translate3d(0, -48px, 0) scale(0.94);
+    opacity: 0.92;
+  }
+  45% {
+    transform: translate3d(0, 22px, 0) scale(1.03);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
 }
 
 @keyframes cardSendBack {
-  0% { transform: translate3d(0, 0, 0) scale(1); }
-  45% { transform: translate3d(0, -68px, 0) scale(0.92); }
-  100% { transform: translate3d(0, -48px, 0) scale(0.94); }
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+  45% {
+    transform: translate3d(0, -68px, 0) scale(0.92);
+    opacity: 0.94;
+  }
+  100% {
+    transform: translate3d(0, -48px, 0) scale(0.94);
+    opacity: 0.96;
+  }
+}
+
+/* 2枚スタックカード：待機中の控えめな上下浮遊アニメーション */
+@keyframes floatCardFront {
+  0%, 100% {
+    transform: translate3d(0, 0px, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(0, -4px, 0) scale(1);
+  }
+}
+
+@keyframes floatCardBack {
+  0%, 100% {
+    transform: translate3d(0, -48px, 0) scale(0.94);
+  }
+  50% {
+    transform: translate3d(0, -51px, 0) scale(0.94);
+  }
+}
+
+/* 時間差カード登場 */
+@keyframes staggerUp {
+  0% { opacity: 0; transform: translate3d(0, 12px, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+.animate-fadeIn {
+  animation: fadeIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-slideUp {
+  animation: slideUp 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-scaleIn {
+  animation: scaleIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-cardSwitch {
+  animation: cardSwitch 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .animate-pageEnter {
@@ -146,25 +235,64 @@
 }
 
 .animate-cardBringFront {
-  animation: cardBringFront 0.48s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: cardBringFront 0.46s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .animate-cardSendBack {
-  animation: cardSendBack 0.48s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: cardSendBack 0.46s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-.animate-fadeIn {
-  animation: fadeIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+.animate-floatFront {
+  animation: floatCardFront 5.2s ease-in-out infinite;
 }
 
-.animate-slideUp {
-  animation: slideUp 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+.animate-floatBack {
+  animation: floatCardBack 6.0s ease-in-out 0.6s infinite;
 }
 
-.animate-scaleIn {
-  animation: scaleIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+.animate-stagger-1 { animation: staggerUp 0.32s cubic-bezier(0.16, 1, 0.3, 1) 40ms both; }
+.animate-stagger-2 { animation: staggerUp 0.32s cubic-bezier(0.16, 1, 0.3, 1) 80ms both; }
+.animate-stagger-3 { animation: staggerUp 0.32s cubic-bezier(0.16, 1, 0.3, 1) 120ms both; }
+.animate-stagger-4 { animation: staggerUp 0.32s cubic-bezier(0.16, 1, 0.3, 1) 160ms both; }
+.animate-stagger-5 { animation: staggerUp 0.32s cubic-bezier(0.16, 1, 0.3, 1) 200ms both; }
+
+/* 滑らかなアコーディオン展開 */
+.accordion-grid {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease;
+  opacity: 0;
+}
+.accordion-grid[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.accordion-inner {
+  overflow: hidden;
 }
 
-.animate-cardSwitch {
-  animation: cardSwitch 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+/* prefers-reduced-motion 対応 */
+@media (prefers-reduced-motion: reduce) {
+  .animate-fadeIn,
+  .animate-slideUp,
+  .animate-scaleIn,
+  .animate-cardSwitch,
+  .animate-pageEnter,
+  .animate-slideFromRight,
+  .animate-slideFromLeft,
+  .animate-pushIn,
+  .animate-cardBringFront,
+  .animate-cardSendBack,
+  .animate-floatFront,
+  .animate-floatBack,
+  .animate-stagger-1,
+  .animate-stagger-2,
+  .animate-stagger-3,
+  .animate-stagger-4,
+  .animate-stagger-5 {
+    animation: none !important;
+  }
+  .accordion-grid {
+    transition: none !important;
+  }
 }
