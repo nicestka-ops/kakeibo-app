@@ -911,35 +911,62 @@ export const SettingsPage: React.FC = () => {
             {filteredCardHistory.length === 0 ? (
               <p className="py-6 text-center text-xs text-slate-400">該当する履歴はありません</p>
             ) : (
-              filteredCardHistory.map((row) => (
-                <div key={row.id} className="py-3 flex items-center justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-extrabold text-slate-800 dark:text-slate-100">
-                      {row.closingYm.replace('-', '年')}月分・{row.payBankName}
-                    </p>
-                    <p className="text-[11px] text-slate-400 mt-0.5">
-                      {row.debitDate} {row.status === 'unpaid' ? '引き落とし予定' : '引き落とし済み'}
-                    </p>
+              filteredCardHistory.map((row) => {
+                const currentDebitYm = row.debitDate.slice(0, 7);
+                const nextDebitYm = getNextYearMonth(currentDebitYm);
+                const handleShiftCycleNextMonth = () => {
+                  const cardAcc = accountMap.get(row.cardId);
+                  if (!cardAcc) return;
+                  for (const tx of transactions) {
+                    if (tx.accountId !== row.cardId || tx.type !== 'expense') continue;
+                    const info = getEffectiveDebitInfoForCardTx(tx, cardAcc);
+                    if (info.billingYm === currentDebitYm) {
+                      updateTransaction(tx.id, { billingMonthOverride: nextDebitYm });
+                    }
+                  }
+                };
+
+                return (
+                  <div key={row.id} className="py-3 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-extrabold text-slate-800 dark:text-slate-100 truncate">
+                        {row.closingYm.replace('-', '年')}月分・{row.payBankName}
+                      </p>
+                      <p className="text-[11px] text-slate-400 mt-0.5">
+                        {row.debitDate} {row.status === 'unpaid' ? '引き落とし予定' : '引き落とし済み'}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      {row.status === 'unpaid' && (
+                        <button
+                          type="button"
+                          onClick={handleShiftCycleNextMonth}
+                          className="px-2.5 py-1 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-[10px] font-bold hover:bg-amber-100 active:scale-95 transition"
+                        >
+                          翌月へ →
+                        </button>
+                      )}
+                      <div className="text-right tabular-nums">
+                        <p className="text-sm font-extrabold text-slate-900 dark:text-slate-50">
+                          ¥{row.amount.toLocaleString()}
+                        </p>
+                        <p
+                          className={`text-[10px] font-bold ${
+                            row.status === 'unpaid' ? 'text-amber-500' : 'text-emerald-600'
+                          }`}
+                        >
+                          {row.status === 'unpaid' ? '未払い' : '支払い済み'}
+                        </p>
+                      </div>
+                    </div>
                   </div>
-                  <div className="text-right tabular-nums">
-                    <p className="text-sm font-extrabold text-slate-900 dark:text-slate-50">
-                      ¥{row.amount.toLocaleString()}
-                    </p>
-                    <p
-                      className={`text-[10px] font-bold ${
-                        row.status === 'unpaid' ? 'text-amber-500' : 'text-emerald-600'
-                      }`}
-                    >
-                      {row.status === 'unpaid' ? '未払い' : '支払い済み'}
-                    </p>
-                  </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>
 
-        {/* カード利用明細ごとの引き落とし予定月変更（反映遅延への対応） */}
+        {/* カード利用明細ごとの引き落とし予定月変更（ワンタップ操作） */}
         {(() => {
           const cardIdSet = new Set(cards.map((c) => c.id));
           const cardTxList = transactions
@@ -963,16 +990,6 @@ export const SettingsPage: React.FC = () => {
             .sort((a, b) => b.date.localeCompare(a.date))
             .slice(0, 30);
 
-          const buildMonthOptions = (baseYm: string) => {
-            const opts: string[] = [];
-            let cur = getPreviousYearMonth(baseYm);
-            for (let i = 0; i < 6; i++) {
-              opts.push(cur);
-              cur = getNextYearMonth(cur);
-            }
-            return opts;
-          };
-
           return (
             <div className="rounded-3xl p-4 bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 shadow-sm space-y-3">
               <div>
@@ -980,7 +997,7 @@ export const SettingsPage: React.FC = () => {
                   利用明細の引き落とし月変更
                 </h2>
                 <p className="text-[11px] text-slate-400 mt-0.5">
-                  請求が翌月以降にズレた場合、明細ごとに引き落とし予定月を手動で移動できます
+                  ◀ ▶ ボタンで明細ごとの引き落とし予定月を1ヶ月単位で簡単にずらせます
                 </p>
               </div>
 
@@ -998,49 +1015,75 @@ export const SettingsPage: React.FC = () => {
                       cardAcc
                     );
                     const currentInfo = getEffectiveDebitInfoForCardTx(tx, cardAcc);
-                    const monthOptions = buildMonthOptions(autoInfo.billingYm);
+                    const isOverridden = Boolean(
+                      tx.billingMonthOverride && tx.billingMonthOverride !== autoInfo.billingYm
+                    );
+
+                    const shiftMonth = (dir: -1 | 1) => {
+                      const nextYm =
+                        dir === 1
+                          ? getNextYearMonth(currentInfo.billingYm)
+                          : getPreviousYearMonth(currentInfo.billingYm);
+                      updateTransaction(tx.id, {
+                        billingMonthOverride: nextYm === autoInfo.billingYm ? undefined : nextYm,
+                      });
+                    };
 
                     return (
                       <div
                         key={tx.id}
-                        className="py-3 flex items-center justify-between gap-3"
+                        className="py-3 flex items-center justify-between gap-2"
                       >
                         <div className="min-w-0">
                           <p className="text-xs font-extrabold text-slate-800 dark:text-slate-100 truncate">
                             {tx.description}
                           </p>
                           <p className="text-[11px] text-slate-400 mt-0.5">
-                            利用日 {tx.date} ・ {cardAcc.name} ・{' '}
+                            {tx.date} ・{' '}
                             <span className="font-bold text-slate-700 dark:text-slate-200 tabular-nums">
                               ¥{Math.round(Math.abs(tx.amount)).toLocaleString()}
                             </span>
                           </p>
                         </div>
-                        <div className="shrink-0 text-right">
-                          <select
-                            value={tx.billingMonthOverride || ''}
-                            onChange={(e) =>
-                              updateTransaction(tx.id, {
-                                billingMonthOverride: e.target.value || undefined,
-                              })
-                            }
-                            className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold ${
-                              tx.billingMonthOverride
+                        <div className="shrink-0 flex flex-col items-end gap-1">
+                          <div
+                            className={`inline-flex items-center gap-1 rounded-xl border px-1.5 py-1 ${
+                              isOverridden
                                 ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-300'
                                 : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
                             }`}
-                            aria-label="引き落とし予定月"
                           >
-                            <option value="">自動 ({autoInfo.billingYm})</option>
-                            {monthOptions.map((ym) => (
-                              <option key={ym} value={ym}>
-                                {ym.replace('-', '年')}月引落
-                              </option>
-                            ))}
-                          </select>
-                          <p className="text-[10px] text-slate-400 mt-0.5 tabular-nums">
-                            予定日: {currentInfo.debitDate}
-                          </p>
+                            <button
+                              type="button"
+                              onClick={() => shiftMonth(-1)}
+                              className="px-1.5 py-0.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-xs font-bold"
+                              aria-label="前月へ"
+                            >
+                              ◀
+                            </button>
+                            <span className="text-[11px] font-extrabold tabular-nums px-1">
+                              {currentInfo.billingYm.replace('-', '年')}月
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => shiftMonth(1)}
+                              className="px-1.5 py-0.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-xs font-bold"
+                              aria-label="翌月へ"
+                            >
+                              ▶
+                            </button>
+                          </div>
+                          {isOverridden && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateTransaction(tx.id, { billingMonthOverride: undefined })
+                              }
+                              className="text-[10px] font-bold text-slate-400 hover:text-primary-600 underline"
+                            >
+                              自動 ({autoInfo.billingYm}) に戻す
+                            </button>
+                          )}
                         </div>
                       </div>
                     );
