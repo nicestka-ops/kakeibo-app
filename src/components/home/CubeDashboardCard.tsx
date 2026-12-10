@@ -2,17 +2,19 @@ import React, { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Box,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  ChevronUp,
-  PiggyBank,
+  TrendingDown,
+  Trophy,
   Target,
-  CalendarClock,
   PieChart,
 } from 'lucide-react';
 
-export type CubeFaceId = 'assets' | 'battle' | 'budget' | 'categories' | 'fixed' | 'goals';
+export type CubeFaceId =
+  | 'assets'
+  | 'budget'
+  | 'categories'
+  | 'forecast'
+  | 'battle'
+  | 'ranking';
 
 export interface CubeFaceMeta {
   id: CubeFaceId;
@@ -24,9 +26,9 @@ export const CUBE_FACES: CubeFaceMeta[] = [
   { id: 'assets', label: '総資産・今月の収支', shortLabel: '総資産' },
   { id: 'budget', label: '今月の予算・達成率', shortLabel: '予算' },
   { id: 'categories', label: 'カテゴリー別支出 TOP3', shortLabel: 'カテゴリ' },
-  { id: 'fixed', label: '固定費・支払い予定', shortLabel: '予定' },
+  { id: 'forecast', label: '今月の支出予想', shortLabel: '支出予想' },
   { id: 'battle', label: '先月対決', shortLabel: '先月対決' },
-  { id: 'goals', label: '貯蓄目標の進捗', shortLabel: '貯蓄' },
+  { id: 'ranking', label: '歴代支出ランキング TOP5', shortLabel: '歴代TOP5' },
 ];
 
 export interface CubeCategoryItem {
@@ -37,57 +39,120 @@ export interface CubeCategoryItem {
   pct: number;
 }
 
-export interface CubePlannedItem {
-  id: string;
-  dueDate: string;
-  description: string;
+export interface CubeRankingItem {
+  yearMonth: string;
+  label: string;
   amount: number;
-}
-
-export interface CubeGoalItem {
-  id: string;
-  title: string;
-  currentAmount: number;
-  targetAmount: number;
-  pct: number;
 }
 
 interface CubeDashboardCardProps {
   assetsFaceNode: React.ReactNode;
   battleFaceNode: React.ReactNode;
   hideAmounts: boolean;
-  // 面3: 予算
+  // 面2: 予算
   budgetTotal: number;
   monthlyExpense: number;
   remainingDaysInMonth: number;
-  // 面4: カテゴリTOP3
+  // 面3: カテゴリTOP3
   topCategories: CubeCategoryItem[];
-  // 面5: 固定費・予定
-  plannedItems: CubePlannedItem[];
-  plannedTotal: number;
-  cardConfirmedTotal: number;
-  // 面6: 貯蓄目標
-  savingsGoals: CubeGoalItem[];
+  // 面4: 今月の支出予想
+  forecastEstimatedExpense: number;
+  forecastDailyAvg: number;
+  forecastElapsedDays: number;
+  forecastDaysInMonth: number;
+  forecastIsFinalized: boolean;
+  prevMonthExpense: number;
+  // 面6: 歴代支出ランキングTOP5
+  expenseRanking: CubeRankingItem[];
 }
 
-function normalizeDeg(deg: number): number {
-  return ((deg % 360) + 360) % 360;
+// 3x3 integer rotation matrices (row-major) for exact 90-degree 3D rotations
+type Mat3 = readonly [
+  number, number, number,
+  number, number, number,
+  number, number, number
+];
+
+const MAT_I: Mat3 = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+const MAT_RX_POS90: Mat3 = [1, 0, 0, 0, 0, -1, 0, 1, 0];
+const MAT_RX_NEG90: Mat3 = [1, 0, 0, 0, 0, 1, 0, -1, 0];
+const MAT_RY_POS90: Mat3 = [0, 0, 1, 0, 1, 0, -1, 0, 0];
+const MAT_RY_NEG90: Mat3 = [0, 0, -1, 0, 1, 0, 1, 0, 0];
+const MAT_RY_180: Mat3 = [-1, 0, 0, 0, 1, 0, 0, 0, -1];
+
+const RZ_CANDIDATES: ReadonlyArray<{ deg: number; mat: Mat3 }> = [
+  { deg: 0, mat: [1, 0, 0, 0, 1, 0, 0, 0, 1] },
+  { deg: 90, mat: [0, -1, 0, 1, 0, 0, 0, 0, 1] },
+  { deg: 180, mat: [-1, 0, 0, 0, -1, 0, 0, 0, 1] },
+  { deg: -90, mat: [0, 1, 0, -1, 0, 0, 0, 0, 1] },
+];
+
+const FACE_BASE_MAT: Record<CubeFaceId, Mat3> = {
+  assets: MAT_I,
+  budget: MAT_RY_POS90,
+  categories: MAT_RY_180,
+  forecast: MAT_RY_NEG90,
+  battle: MAT_RX_POS90,
+  ranking: MAT_RX_NEG90,
+};
+
+const FACE_BASE_TRANSFORM: Record<CubeFaceId, string> = {
+  assets: 'rotateY(0deg)',
+  budget: 'rotateY(90deg)',
+  categories: 'rotateY(180deg)',
+  forecast: 'rotateY(-90deg)',
+  battle: 'rotateX(90deg)',
+  ranking: 'rotateX(-90deg)',
+};
+
+function mulMat3(a: Mat3, b: Mat3): Mat3 {
+  return [
+    a[0] * b[0] + a[1] * b[3] + a[2] * b[6],
+    a[0] * b[1] + a[1] * b[4] + a[2] * b[7],
+    a[0] * b[2] + a[1] * b[5] + a[2] * b[8],
+    a[3] * b[0] + a[4] * b[3] + a[5] * b[6],
+    a[3] * b[1] + a[4] * b[4] + a[5] * b[7],
+    a[3] * b[2] + a[4] * b[5] + a[5] * b[8],
+    a[6] * b[0] + a[7] * b[3] + a[8] * b[6],
+    a[6] * b[1] + a[7] * b[4] + a[8] * b[7],
+    a[6] * b[2] + a[7] * b[5] + a[8] * b[8],
+  ];
 }
 
-function getActiveFaceFromAngles(rotX: number, rotY: number): CubeFaceId {
-  const nx = normalizeDeg(rotX);
-  const ny = normalizeDeg(rotY);
+function isIdentity(m: Mat3): boolean {
+  return (
+    m[0] === 1 && m[1] === 0 && m[2] === 0 &&
+    m[3] === 0 && m[4] === 1 && m[5] === 0 &&
+    m[6] === 0 && m[7] === 0 && m[8] === 1
+  );
+}
 
-  if (nx === 270) return 'battle'; // rotateX(-90) => 上面
-  if (nx === 90) return 'goals';   // rotateX(+90) => 下面
-  if (nx === 180) return 'categories';
-
-  if (ny === 0) return 'assets';
-  if (ny === 270) return 'budget';
-  if (ny === 180) return 'categories';
-  if (ny === 90) return 'fixed';
+function getFrontFace(cubeMat: Mat3): CubeFaceId {
+  for (const face of CUBE_FACES) {
+    const m = mulMat3(cubeMat, FACE_BASE_MAT[face.id]);
+    if (m[2] === 0 && m[5] === 0 && m[8] === 1) {
+      return face.id;
+    }
+  }
   return 'assets';
 }
+
+function getUprightZAngle(cubeMat: Mat3, faceId: CubeFaceId): number {
+  const m = mulMat3(cubeMat, FACE_BASE_MAT[faceId]);
+  for (const cand of RZ_CANDIDATES) {
+    if (isIdentity(mulMat3(m, cand.mat))) {
+      return cand.deg;
+    }
+  }
+  return 0;
+}
+
+function matToCssMatrix3d(m: Mat3, tz: number): string {
+  // Column-major 4x4: translateZ(-tz) * m
+  return `matrix3d(${m[0]},${m[3]},${m[6]},0,${m[1]},${m[4]},${m[7]},0,${m[2]},${m[5]},${m[8]},0,0,0,${-tz},1)`;
+}
+
+const CUBE_HALF_DEPTH = 134;
 
 export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
   assetsFaceNode,
@@ -97,78 +162,73 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
   monthlyExpense,
   remainingDaysInMonth,
   topCategories,
-  plannedItems,
-  plannedTotal,
-  cardConfirmedTotal,
-  savingsGoals,
+  forecastEstimatedExpense,
+  forecastDailyAvg,
+  forecastElapsedDays,
+  forecastDaysInMonth,
+  forecastIsFinalized,
+  prevMonthExpense,
+  expenseRanking,
 }) => {
-  const [rotX, setRotX] = useState(0);
-  const [rotY, setRotY] = useState(0);
-  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const [cubeMat, setCubeMat] = useState<Mat3>(MAT_I);
+  const [zAngles, setZAngles] = useState<Record<CubeFaceId, number>>({
+    assets: 0,
+    budget: 0,
+    categories: 0,
+    forecast: 0,
+    battle: 0,
+    ranking: 0,
+  });
+
+  const pointerStartRef = useRef<{ x: number; y: number } | null>(null);
   const swipedRef = useRef(false);
 
-  const activeFace = getActiveFaceFromAngles(rotX, rotY);
+  const activeFace = getFrontFace(cubeMat);
   const activeIndex = Math.max(
     0,
     CUBE_FACES.findIndex((f) => f.id === activeFace)
   );
   const activeMeta = CUBE_FACES[activeIndex] || CUBE_FACES[0];
 
-  const rotateDirection = (dir: 'left' | 'right' | 'up' | 'down') => {
-    const nx = normalizeDeg(rotX);
-    if (dir === 'left' || dir === 'right') {
-      const deltaY = dir === 'right' ? -90 : 90;
-      if (nx === 90 || nx === 270) {
-        // 上面/下面にいるときは水平面に戻しつつ左右へ回転
-        setRotX((prev) => prev - (nx === 90 ? 90 : -90));
-      }
-      setRotY((prev) => prev + deltaY);
-      return;
-    }
-
-    if (dir === 'up') {
-      // 上側の面を見に行く / 上方向へ回転
-      if (nx === 90) {
-        setRotX((prev) => prev - 90);
-      } else if (nx === 0) {
-        setRotX((prev) => prev - 90);
-      } else if (nx === 270) {
-        setRotX((prev) => prev - 90); // 背面へ連続回転
-      } else {
-        setRotX((prev) => prev - 90);
-      }
-      return;
-    }
-
-    if (dir === 'down') {
-      setRotX((prev) => prev + 90);
-    }
+  const applyRotation = (nextMat: Mat3) => {
+    const nextFace = getFrontFace(nextMat);
+    const nextZ = getUprightZAngle(nextMat, nextFace);
+    setZAngles((prev) => (prev[nextFace] === nextZ ? prev : { ...prev, [nextFace]: nextZ }));
+    setCubeMat(nextMat);
   };
 
-  const jumpToFace = (faceId: CubeFaceId) => {
-    if (faceId === 'assets') {
-      setRotX(0);
-      setRotY(0);
-    } else if (faceId === 'budget') {
-      setRotX(0);
-      setRotY(-90);
-    } else if (faceId === 'categories') {
-      setRotX(0);
-      setRotY(-180);
-    } else if (faceId === 'fixed') {
-      setRotX(0);
-      setRotY(-270);
-    } else if (faceId === 'battle') {
-      setRotX(-90);
-      setRotY(0);
-    } else if (faceId === 'goals') {
-      setRotX(90);
-      setRotY(0);
+  const rotateDirection = (dir: 'left' | 'right' | 'up' | 'down') => {
+    // View-space 90-degree rotation so every swipe/edge-tap matches screen direction
+    const delta =
+      dir === 'left'
+        ? MAT_RY_POS90
+        : dir === 'right'
+        ? MAT_RY_NEG90
+        : dir === 'down'
+        ? MAT_RX_NEG90
+        : MAT_RX_POS90;
+    applyRotation(mulMat3(delta, cubeMat));
+  };
+
+  const jumpToFace = (targetFace: CubeFaceId) => {
+    if (targetFace === activeFace) return;
+
+    // Try a single 90-degree rotation first for natural animation
+    const singleSteps: Mat3[] = [MAT_RY_NEG90, MAT_RY_POS90, MAT_RX_NEG90, MAT_RX_POS90];
+    for (const step of singleSteps) {
+      const candidate = mulMat3(step, cubeMat);
+      if (getFrontFace(candidate) === targetFace) {
+        applyRotation(candidate);
+        return;
+      }
     }
+
+    // Opposite face (180 degrees): spin horizontally around screen Y
+    applyRotation(mulMat3(MAT_RY_180, cubeMat));
   };
 
   const handleTouchStart = (e: React.TouchEvent) => {
-    touchStartRef.current = {
+    pointerStartRef.current = {
       x: e.touches[0].clientX,
       y: e.touches[0].clientY,
     };
@@ -176,68 +236,132 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
   };
 
   const handleTouchEnd = (e: React.TouchEvent) => {
-    if (!touchStartRef.current) return;
-    const dx = e.changedTouches[0].clientX - touchStartRef.current.x;
-    const dy = e.changedTouches[0].clientY - touchStartRef.current.y;
-    touchStartRef.current = null;
+    if (!pointerStartRef.current) return;
+    const dx = e.changedTouches[0].clientX - pointerStartRef.current.x;
+    const dy = e.changedTouches[0].clientY - pointerStartRef.current.y;
+    pointerStartRef.current = null;
 
     if (Math.max(Math.abs(dx), Math.abs(dy)) < 28) return;
     swipedRef.current = true;
 
     if (Math.abs(dx) > Math.abs(dy)) {
-      // 左スワイプ(dx < 0)で右側面を見る
       rotateDirection(dx < 0 ? 'right' : 'left');
     } else {
-      // 下スワイプ(dy > 0)で上面を見る、上スワイプ(dy < 0)で下面を見る
-      rotateDirection(dy > 0 ? 'up' : 'down');
+      rotateDirection(dy < 0 ? 'up' : 'down');
+    }
+  };
+
+  const handleMouseDown = (e: React.MouseEvent) => {
+    pointerStartRef.current = { x: e.clientX, y: e.clientY };
+    swipedRef.current = false;
+  };
+
+  const handleMouseUp = (e: React.MouseEvent) => {
+    if (!pointerStartRef.current) return;
+    const dx = e.clientX - pointerStartRef.current.x;
+    const dy = e.clientY - pointerStartRef.current.y;
+    pointerStartRef.current = null;
+
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < 28) return;
+    swipedRef.current = true;
+
+    if (Math.abs(dx) > Math.abs(dy)) {
+      rotateDirection(dx < 0 ? 'right' : 'left');
+    } else {
+      rotateDirection(dy < 0 ? 'up' : 'down');
+    }
+  };
+
+  const handleContainerClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (swipedRef.current) {
+      swipedRef.current = false;
+      return;
+    }
+
+    // Direct tap on card edges (left/right/top/bottom) rotates toward that side
+    const rect = e.currentTarget.getBoundingClientRect();
+    const relX = (e.clientX - rect.left) / rect.width;
+    const relY = (e.clientY - rect.top) / rect.height;
+
+    const distTop = relY;
+    const distBottom = 1 - relY;
+    const distLeft = relX;
+    const distRight = 1 - relX;
+    const minDist = Math.min(distTop, distBottom, distLeft, distRight);
+
+    if (minDist > 0.24) return;
+
+    if (minDist === distRight) {
+      rotateDirection('right');
+    } else if (minDist === distLeft) {
+      rotateDirection('left');
+    } else if (minDist === distTop) {
+      rotateDirection('down');
+    } else {
+      rotateDirection('up');
     }
   };
 
   const mask = (text: string) => (hideAmounts ? '••••' : text);
 
-  // 予算面の計算
+  // 面2: 予算計算
   const budgetRemaining = budgetTotal - monthlyExpense;
-  const budgetPct = budgetTotal > 0 ? Math.round((monthlyExpense / budgetTotal) * 100) : 0;
+  const budgetPct =
+    budgetTotal > 0 ? Math.min(120, Math.round((monthlyExpense / budgetTotal) * 100)) : 0;
   const dailyAllowance =
     budgetRemaining > 0 && remainingDaysInMonth > 0
       ? Math.floor(budgetRemaining / remainingDaysInMonth)
       : 0;
 
+  // 面4: 今月の支出予想計算
+  const forecastBaseTarget = budgetTotal > 0 ? budgetTotal : prevMonthExpense;
+  const forecastBaseLabel = budgetTotal > 0 ? '予算' : '前月実績';
+  const forecastDiff =
+    forecastBaseTarget > 0 ? forecastBaseTarget - forecastEstimatedExpense : null;
+  const forecastGaugePct =
+    forecastBaseTarget > 0
+      ? Math.min(100, Math.round((forecastEstimatedExpense / forecastBaseTarget) * 100))
+      : Math.min(100, Math.round((forecastElapsedDays / Math.max(1, forecastDaysInMonth)) * 100));
+
+  // 面6: 歴代支出ランキング最大額
+  const rankingMax = Math.max(1, ...expenseRanking.map((r) => r.amount));
+
   return (
     <div className="space-y-2.5">
-      {/* 上部インジケーター */}
+      {/* 上部インジケーター（ミニキューブアイコン＋現在面タイトル＋6面番号） */}
       <div className="flex items-center justify-between px-1">
         <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#172033] dark:text-slate-100">
           <Box className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-          <span>
-            {activeIndex + 1}/6 {activeMeta.label}
-          </span>
+          <span>{activeMeta.label}</span>
         </div>
-        <span className="text-[10px] font-medium text-[#8490A3]">
-          スワイプ・端タップで6面回転
+        <span className="text-[11px] font-bold text-[#8490A3] dark:text-slate-400 tabular-nums">
+          {activeIndex + 1} / {CUBE_FACES.length} 面 ・ スワイプ/端タップ
         </span>
       </div>
 
-      {/* 6面 3D キューブ本体 */}
+      {/* 6面 3D キューブ本体（矢印ボタンなし） */}
       <div
-        className="relative w-full h-[268px] sm:h-[280px] select-none"
+        className="relative w-full h-[268px] sm:h-[280px] select-none cursor-grab active:cursor-grabbing"
         style={{ perspective: '1300px' }}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
+        onMouseDown={handleMouseDown}
+        onMouseUp={handleMouseUp}
+        onClick={handleContainerClick}
       >
         <div
           className="relative w-full h-full"
           style={{
             transformStyle: 'preserve-3d',
             transition: 'transform 560ms cubic-bezier(0.22, 1, 0.36, 1)',
-            transform: `translateZ(-134px) rotateX(${rotX}deg) rotateY(${rotY}deg)`,
+            transform: matToCssMatrix3d(cubeMat, CUBE_HALF_DEPTH),
           }}
         >
           {/* 面1: 前面（総資産・今月の収支） */}
           <div
             className="absolute inset-0"
             style={{
-              transform: 'rotateY(0deg) translateZ(134px)',
+              transform: `${FACE_BASE_TRANSFORM.assets} rotateZ(${zAngles.assets}deg) translateZ(${CUBE_HALF_DEPTH}px)`,
               backfaceVisibility: 'hidden',
             }}
           >
@@ -248,7 +372,7 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
           <div
             className="absolute inset-0 rounded-3xl p-5 sm:p-6 bg-[#F8FAFC] dark:bg-[#151E2F] border border-slate-200/80 dark:border-slate-700/60 shadow-[0_18px_38px_-14px_rgba(23,32,51,0.16)] flex flex-col justify-between"
             style={{
-              transform: 'rotateY(90deg) translateZ(134px)',
+              transform: `${FACE_BASE_TRANSFORM.budget} rotateZ(${zAngles.budget}deg) translateZ(${CUBE_HALF_DEPTH}px)`,
               backfaceVisibility: 'hidden',
             }}
           >
@@ -330,7 +454,7 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
           <div
             className="absolute inset-0 rounded-3xl p-5 sm:p-6 bg-[#F8FAFC] dark:bg-[#151E2F] border border-slate-200/80 dark:border-slate-700/60 shadow-[0_18px_38px_-14px_rgba(23,32,51,0.16)] flex flex-col justify-between"
             style={{
-              transform: 'rotateY(180deg) translateZ(134px)',
+              transform: `${FACE_BASE_TRANSFORM.categories} rotateZ(${zAngles.categories}deg) translateZ(${CUBE_HALF_DEPTH}px)`,
               backfaceVisibility: 'hidden',
             }}
           >
@@ -392,194 +516,169 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
             </p>
           </div>
 
-          {/* 面4: 左側面（固定費・支払い予定一覧） */}
+          {/* 面4: 左側面（今月の支出予想） */}
           <div
             className="absolute inset-0 rounded-3xl p-5 sm:p-6 bg-[#F8FAFC] dark:bg-[#151E2F] border border-slate-200/80 dark:border-slate-700/60 shadow-[0_18px_38px_-14px_rgba(23,32,51,0.16)] flex flex-col justify-between"
             style={{
-              transform: 'rotateY(-90deg) translateZ(134px)',
+              transform: `${FACE_BASE_TRANSFORM.forecast} rotateZ(${zAngles.forecast}deg) translateZ(${CUBE_HALF_DEPTH}px)`,
               backfaceVisibility: 'hidden',
             }}
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-600 flex items-center justify-center">
-                  <CalendarClock className="w-4 h-4" />
+                <div className="w-8 h-8 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+                  <TrendingDown className="w-4 h-4" />
                 </div>
-                <span className="text-xs font-extrabold text-[#172033] dark:text-slate-100">
-                  今月の支払い・固定費予定
-                </span>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-extrabold text-[#172033] dark:text-slate-100">
+                    今月の支出予想
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded-full bg-slate-200/70 dark:bg-slate-800 text-[10px] font-bold text-[#8490A3]">
+                    {forecastIsFinalized ? '確定' : 'ペース推定'}
+                  </span>
+                </div>
               </div>
               <Link
-                to="/calendar"
+                to="/forecast"
                 onClick={(e) => e.stopPropagation()}
                 className="text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline"
               >
-                カレンダー
+                詳細
               </Link>
             </div>
 
-            <div className="space-y-2 my-auto">
-              <div className="flex items-center justify-between text-xs pb-2 border-b border-slate-200/70 dark:border-slate-800">
-                <span className="text-[#8490A3]">カード引き落とし（確定）</span>
-                <span className="font-extrabold text-amber-600 tabular-nums">
-                  {mask(`¥${cardConfirmedTotal.toLocaleString()}`)}
+            <div>
+              <p className="text-[11px] text-[#8490A3]">
+                今月末時点の着地予想（1日平均 {mask(`¥${forecastDailyAvg.toLocaleString()}`)}）
+              </p>
+              <p className="text-3xl font-extrabold text-[#172033] dark:text-slate-50 tabular-nums mt-0.5">
+                {mask(`${forecastEstimatedExpense.toLocaleString()} 円`)}
+              </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex justify-between text-xs">
+                <span className="text-[#8490A3]">
+                  {forecastBaseTarget > 0 ? `${forecastBaseLabel}との比較` : '月の経過'}
                 </span>
+                {forecastDiff !== null ? (
+                  <span
+                    className={`font-extrabold tabular-nums ${
+                      forecastDiff >= 0
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : 'text-rose-600'
+                    }`}
+                  >
+                    {forecastDiff >= 0
+                      ? `${mask(`¥${forecastDiff.toLocaleString()}`)} 余裕`
+                      : `${mask(`¥${Math.abs(forecastDiff).toLocaleString()}`)} 超過見込み`}
+                  </span>
+                ) : (
+                  <span className="font-bold text-[#172033] dark:text-slate-200 tabular-nums">
+                    {forecastElapsedDays} / {forecastDaysInMonth}日
+                  </span>
+                )}
               </div>
-
-              {plannedItems.length === 0 ? (
-                <p className="text-xs text-[#8490A3] py-3 text-center">
-                  未完了の支出予定はありません
-                </p>
-              ) : (
-                <div className="space-y-1.5">
-                  {plannedItems.slice(0, 3).map((item) => (
-                    <div key={item.id} className="flex items-center justify-between text-xs">
-                      <span className="text-[#172033] dark:text-slate-200 truncate">
-                        {item.dueDate.slice(5).replace('-', '/')} {item.description}
-                      </span>
-                      <span className="font-bold text-[#172033] dark:text-slate-100 tabular-nums shrink-0">
-                        {mask(`¥${item.amount.toLocaleString()}`)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
+              <div className="h-2.5 rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all duration-500 ${
+                    forecastDiff !== null && forecastDiff < 0 ? 'bg-rose-500' : 'bg-indigo-600'
+                  }`}
+                  style={{ width: `${forecastGaugePct}%` }}
+                />
+              </div>
             </div>
 
-            <div className="flex items-center justify-between text-[11px] pt-1 border-t border-slate-200/70 dark:border-slate-800">
-              <span className="text-[#8490A3]">予定合計（{plannedItems.length}件）</span>
-              <span className="font-extrabold text-[#172033] dark:text-slate-100 tabular-nums">
-                {mask(`¥${(plannedTotal + cardConfirmedTotal).toLocaleString()}`)}
-              </span>
-            </div>
+            <p className="text-[10px] text-[#8490A3] text-center tabular-nums">
+              {forecastElapsedDays}日経過時点のペース × {forecastDaysInMonth}日で算出
+            </p>
           </div>
 
           {/* 面5: 上面（先月対決） */}
           <div
             className="absolute inset-0"
             style={{
-              transform: 'rotateX(90deg) translateZ(134px)',
+              transform: `${FACE_BASE_TRANSFORM.battle} rotateZ(${zAngles.battle}deg) translateZ(${CUBE_HALF_DEPTH}px)`,
               backfaceVisibility: 'hidden',
             }}
           >
             {battleFaceNode}
           </div>
 
-          {/* 面6: 下面（貯蓄目標の進捗） */}
+          {/* 面6: 下面（歴代の支出ランキング TOP5） */}
           <div
-            className="absolute inset-0 rounded-3xl p-5 sm:p-6 bg-[#F8FAFC] dark:bg-[#151E2F] border border-slate-200/80 dark:border-slate-700/60 shadow-[0_18px_38px_-14px_rgba(23,32,51,0.16)] flex flex-col justify-between"
+            className="absolute inset-0 rounded-3xl p-4 sm:p-5 bg-[#F8FAFC] dark:bg-[#151E2F] border border-slate-200/80 dark:border-slate-700/60 shadow-[0_18px_38px_-14px_rgba(23,32,51,0.16)] flex flex-col justify-between"
             style={{
-              transform: 'rotateX(-90deg) translateZ(134px)',
+              transform: `${FACE_BASE_TRANSFORM.ranking} rotateZ(${zAngles.ranking}deg) translateZ(${CUBE_HALF_DEPTH}px)`,
               backfaceVisibility: 'hidden',
             }}
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-pink-50 dark:bg-pink-950/50 text-pink-500 flex items-center justify-center">
-                  <PiggyBank className="w-4 h-4" />
+                <div className="w-7 h-7 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-500 flex items-center justify-center">
+                  <Trophy className="w-4 h-4" />
                 </div>
                 <span className="text-xs font-extrabold text-[#172033] dark:text-slate-100">
-                  貯蓄目標の進捗
+                  歴代支出ランキング TOP5
                 </span>
               </div>
               <Link
-                to="/goals"
+                to="/analytics/trend"
                 onClick={(e) => e.stopPropagation()}
                 className="text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline"
               >
-                目標管理
+                推移へ
               </Link>
             </div>
 
-            {savingsGoals.length === 0 ? (
-              <div className="my-auto text-center space-y-2">
-                <p className="text-xs text-[#8490A3]">イベント貯金が未登録です</p>
-                <Link
-                  to="/goals"
-                  onClick={(e) => e.stopPropagation()}
-                  className="inline-block px-4 py-1.5 rounded-full bg-pink-500 text-white text-xs font-bold"
-                >
-                  目標を作成する
-                </Link>
-              </div>
+            {expenseRanking.length === 0 ? (
+              <p className="my-auto text-center text-xs text-[#8490A3]">
+                支出記録がまだありません
+              </p>
             ) : (
-              <div className="space-y-3 my-auto">
-                {savingsGoals.slice(0, 2).map((goal) => (
-                  <div key={goal.id} className="space-y-1.5">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-bold text-[#172033] dark:text-slate-100 truncate">
-                        {goal.title}
-                      </span>
-                      <span className="font-extrabold text-pink-600 tabular-nums shrink-0">
-                        {goal.pct}%
-                      </span>
+              <div className="space-y-1.5 my-auto">
+                {expenseRanking.slice(0, 5).map((item, idx) => {
+                  const pct = Math.max(8, Math.round((item.amount / rankingMax) * 100));
+                  return (
+                    <div key={item.yearMonth} className="space-y-0.5">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="inline-flex items-center gap-1.5 font-bold text-[#172033] dark:text-slate-100">
+                          <span
+                            className={`w-4 h-4 rounded-full text-[10px] font-extrabold flex items-center justify-center ${
+                              idx === 0
+                                ? 'bg-amber-400 text-slate-950'
+                                : idx === 1
+                                ? 'bg-slate-300 text-slate-900'
+                                : idx === 2
+                                ? 'bg-amber-700/80 text-white'
+                                : 'bg-slate-200 dark:bg-slate-800 text-[#8490A3]'
+                            }`}
+                          >
+                            {idx + 1}
+                          </span>
+                          <span>{item.label}</span>
+                        </span>
+                        <span className="font-extrabold tabular-nums text-[#172033] dark:text-slate-100">
+                          {mask(`¥${item.amount.toLocaleString()}`)}
+                        </span>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-slate-200/70 dark:bg-slate-800 overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-blue-600 to-indigo-500 transition-all duration-500"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
                     </div>
-                    <div className="h-2 rounded-full bg-slate-200/70 dark:bg-slate-800 overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-purple-500 to-pink-500 transition-all duration-500"
-                        style={{ width: `${goal.pct}%` }}
-                      />
-                    </div>
-                    <p className="text-[10px] text-[#8490A3] tabular-nums">
-                      {mask(`¥${goal.currentAmount.toLocaleString()}`)} /{' '}
-                      {mask(`¥${goal.targetAmount.toLocaleString()}`)}
-                    </p>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
 
             <p className="text-[10px] text-[#8490A3] text-center">
-              上下スワイプまたは矢印タップで他の面へ回転
+              過去の記録から月別支出額の上位5ヶ月を集計
             </p>
           </div>
         </div>
-
-        {/* 端タップ用4方向ナビゲーションボタン */}
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            rotateDirection('up');
-          }}
-          className="absolute top-1.5 left-1/2 -translate-x-1/2 z-30 w-8 h-5 rounded-full bg-black/15 dark:bg-white/15 backdrop-blur-sm text-white flex items-center justify-center hover:bg-black/30 active:scale-95 transition"
-          aria-label="上の面へ回転"
-        >
-          <ChevronUp className="w-3.5 h-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            rotateDirection('down');
-          }}
-          className="absolute bottom-1.5 left-1/2 -translate-x-1/2 z-30 w-8 h-5 rounded-full bg-black/15 dark:bg-white/15 backdrop-blur-sm text-white flex items-center justify-center hover:bg-black/30 active:scale-95 transition"
-          aria-label="下の面へ回転"
-        >
-          <ChevronDown className="w-3.5 h-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            rotateDirection('left');
-          }}
-          className="absolute left-1.5 top-1/2 -translate-y-1/2 z-30 w-5 h-8 rounded-full bg-black/15 dark:bg-white/15 backdrop-blur-sm text-white flex items-center justify-center hover:bg-black/30 active:scale-95 transition"
-          aria-label="左の面へ回転"
-        >
-          <ChevronLeft className="w-3.5 h-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            rotateDirection('right');
-          }}
-          className="absolute right-1.5 top-1/2 -translate-y-1/2 z-30 w-5 h-8 rounded-full bg-black/15 dark:bg-white/15 backdrop-blur-sm text-white flex items-center justify-center hover:bg-black/30 active:scale-95 transition"
-          aria-label="右の面へ回転"
-        >
-          <ChevronRight className="w-3.5 h-3.5" />
-        </button>
       </div>
 
       {/* 6面ドット＆ラベルインジケーター */}

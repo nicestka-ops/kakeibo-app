@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useApp } from '@/contexts/AppContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { AnimatedNumber } from '@/components/common/AnimatedNumber';
-import { CubeCategoryItem, CubeDashboardCard } from '@/components/home/CubeDashboardCard';
+import { CubeCategoryItem, CubeDashboardCard, CubeRankingItem } from '@/components/home/CubeDashboardCard';
 import {
   calculateEndOfMonthForecast,
   calculateLastMonthComparison,
@@ -299,6 +299,26 @@ export const HomePage: React.FC = () => {
       });
   }, [categoryBreakdown, categoryMap]);
 
+  const expenseRanking: CubeRankingItem[] = useMemo(() => {
+    const monthTotals = new Map<string, number>();
+    for (const tx of transactions) {
+      if (tx.type !== 'expense' || tx.transferGroupId) continue;
+      const ym = tx.date.slice(0, 7);
+      monthTotals.set(ym, (monthTotals.get(ym) ?? 0) + tx.amount);
+    }
+    return Array.from(monthTotals.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([ym, amount]) => {
+        const [y, m] = ym.split('-');
+        return {
+          yearMonth: ym,
+          label: `${y}年${parseInt(m, 10)}月`,
+          amount,
+        };
+      });
+  }, [transactions]);
+
   const battleCurrentVal =
     battleMetric === 'expense'
       ? battleMode === 'forecast'
@@ -352,10 +372,13 @@ export const HomePage: React.FC = () => {
           monthlyExpense={monthlyCashFlow.expense}
           remainingDaysInMonth={remainingDaysInMonth}
           topCategories={topCategories}
-          plannedItems={plannedSummary.items}
-          plannedTotal={plannedSummary.total}
-          cardConfirmedTotal={primaryCardBankInfo?.confirmed ?? 0}
-          savingsGoals={enrichedSavingsGoals}
+          forecastEstimatedExpense={forecast.estimatedExpense}
+          forecastDailyAvg={forecast.dailyAvg}
+          forecastElapsedDays={forecast.elapsedDays}
+          forecastDaysInMonth={forecast.daysInMonth}
+          forecastIsFinalized={forecast.isFinalized}
+          prevMonthExpense={comparison.prevExpense}
+          expenseRanking={expenseRanking}
           assetsFaceNode={
             <div
               className="w-full h-full rounded-3xl p-5 sm:p-6 text-white overflow-hidden shadow-[0_18px_38px_-14px_rgba(15,23,42,0.52)] flex flex-col justify-between"
