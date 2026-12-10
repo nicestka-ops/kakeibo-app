@@ -1,8 +1,9 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useApp } from '@/contexts/AppContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { AnimatedNumber } from '@/components/common/AnimatedNumber';
+import { CubeCategoryItem, CubeDashboardCard } from '@/components/home/CubeDashboardCard';
 import {
   calculateEndOfMonthForecast,
   calculateLastMonthComparison,
@@ -89,6 +90,7 @@ export const HomePage: React.FC = () => {
     categories,
     accounts,
     accountBalances,
+    categoryBreakdown,
     selectedYearMonth,
   } = useApp();
   const { customColors } = useTheme();
@@ -96,43 +98,11 @@ export const HomePage: React.FC = () => {
   // 金額表示／非表示トグル
   const [hideAmounts, setHideAmounts] = useState(false);
 
-  // 縦3Dキューブ回転（0: 黒い総資産カード / 1: 白い先月対決カード）
-  const [cubeFace, setCubeFace] = useState<'assets' | 'battle'>('assets');
-  const touchStartYRef = useRef<number | null>(null);
-  const swipedRecentlyRef = useRef(false);
-
   const [battleMetric, setBattleMetric] = useState<'expense' | 'net'>('expense');
   const [battleMode, setBattleMode] = useState<'actual' | 'forecast'>('actual');
   const [expandedAccountId, setExpandedAccountId] = useState<string | null>(null);
   const [isForecastExpanded, setIsForecastExpanded] = useState(false);
   const [isCardPaymentExpanded, setIsCardPaymentExpanded] = useState(false);
-
-  const toggleCubeFace = () => {
-    setCubeFace((prev) => (prev === 'assets' ? 'battle' : 'assets'));
-  };
-
-  const handleTouchStart = (e: React.TouchEvent) => {
-    touchStartYRef.current = e.touches[0].clientY;
-    swipedRecentlyRef.current = false;
-  };
-
-  const handleTouchEnd = (e: React.TouchEvent) => {
-    if (touchStartYRef.current === null) return;
-    const deltaY = e.changedTouches[0].clientY - touchStartYRef.current;
-    touchStartYRef.current = null;
-    if (Math.abs(deltaY) >= 28) {
-      swipedRecentlyRef.current = true;
-      toggleCubeFace();
-    }
-  };
-
-  const handleCardClick = () => {
-    if (swipedRecentlyRef.current) {
-      swipedRecentlyRef.current = false;
-      return;
-    }
-    toggleCubeFace();
-  };
 
   const categoryMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
   const categoryNameMap = useMemo(() => new Map(categories.map((c) => [c.id, c.name])), [categories]);
@@ -309,6 +279,25 @@ export const HomePage: React.FC = () => {
 
   const budgetTarget = budget.totalAmount || 0;
   const budgetDiff = budgetTarget > 0 ? budgetTarget - forecast.estimatedExpense : null;
+  const remainingDaysInMonth = Math.max(1, forecast.daysInMonth - forecast.elapsedDays);
+
+  const topCategories: CubeCategoryItem[] = useMemo(() => {
+    const entries = Object.entries(categoryBreakdown).filter(([, amt]) => amt > 0);
+    const total = entries.reduce((sum, [, amt]) => sum + amt, 0) || 1;
+    return entries
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3)
+      .map(([catId, amount]) => {
+        const cat = categoryMap.get(catId);
+        return {
+          id: catId,
+          name: cat?.name || '未分類',
+          color: cat?.color || '#3B82F6',
+          amount,
+          pct: Math.round((amount / total) * 100),
+        };
+      });
+  }, [categoryBreakdown, categoryMap]);
 
   const battleCurrentVal =
     battleMetric === 'expense'
@@ -355,38 +344,23 @@ export const HomePage: React.FC = () => {
         </Link>
       </div>
 
-      {/* ② 縦3Dキューブ回転統合エリア（黒: 総資産・今月の収支 ⇄ 白: 先月対決） */}
-      <div className="space-y-2 animate-stagger-1">
-        <div
-          className="relative w-full h-[260px] sm:h-[272px] select-none"
-          style={{ perspective: '1200px' }}
-          onTouchStart={handleTouchStart}
-          onTouchEnd={handleTouchEnd}
-        >
-          <div
-            onClick={handleCardClick}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') handleCardClick();
-            }}
-            className="relative w-full h-full cursor-pointer"
-            style={{
-              transformStyle: 'preserve-3d',
-              transition: 'transform 560ms cubic-bezier(0.22, 1, 0.36, 1)',
-              transform:
-                cubeFace === 'assets'
-                  ? 'translateZ(-130px) rotateX(0deg)'
-                  : 'translateZ(-130px) rotateX(-90deg)',
-            }}
-          >
-            {/* 面1（前面）: 濃紺の総資産メインカード */}
+      {/* ② 6面 3Dキューブ統合ダッシュボードカード */}
+      <div className="animate-stagger-1">
+        <CubeDashboardCard
+          hideAmounts={hideAmounts}
+          budgetTotal={budgetTarget}
+          monthlyExpense={monthlyCashFlow.expense}
+          remainingDaysInMonth={remainingDaysInMonth}
+          topCategories={topCategories}
+          plannedItems={plannedSummary.items}
+          plannedTotal={plannedSummary.total}
+          cardConfirmedTotal={primaryCardBankInfo?.confirmed ?? 0}
+          savingsGoals={enrichedSavingsGoals}
+          assetsFaceNode={
             <div
-              className="absolute inset-0 rounded-3xl p-5 sm:p-6 text-white overflow-hidden shadow-[0_18px_38px_-14px_rgba(15,23,42,0.52)] flex flex-col justify-between"
+              className="w-full h-full rounded-3xl p-5 sm:p-6 text-white overflow-hidden shadow-[0_18px_38px_-14px_rgba(15,23,42,0.52)] flex flex-col justify-between"
               style={{
                 background: 'linear-gradient(145deg, #16284C 0%, #0F1C36 55%, #091326 100%)',
-                transform: 'rotateX(0deg) translateZ(130px)',
-                backfaceVisibility: 'hidden',
               }}
             >
               <div className="pointer-events-none absolute -top-24 -right-20 w-64 h-64 rounded-full bg-blue-400/10 blur-3xl" />
@@ -398,7 +372,7 @@ export const HomePage: React.FC = () => {
                   </span>
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-semibold text-slate-300">
                     <RotateCw className="w-2.5 h-2.5" />
-                    <span>先月対決</span>
+                    <span>6面スワイプ</span>
                   </span>
                 </div>
                 <button
@@ -472,15 +446,9 @@ export const HomePage: React.FC = () => {
                 </div>
               </div>
             </div>
-
-            {/* 面2（上面・縦90度回転で出現）: 白い先月対決カード */}
-            <div
-              className="absolute inset-0 rounded-3xl p-5 sm:p-6 bg-[#F8FAFC] dark:bg-[#151E2F] border border-slate-200/80 dark:border-slate-700/60 shadow-[0_18px_38px_-14px_rgba(23,32,51,0.16)] flex flex-col justify-between"
-              style={{
-                transform: 'rotateX(90deg) translateZ(130px)',
-                backfaceVisibility: 'hidden',
-              }}
-            >
+          }
+          battleFaceNode={
+            <div className="w-full h-full rounded-3xl p-5 sm:p-6 bg-[#F8FAFC] dark:bg-[#151E2F] border border-slate-200/80 dark:border-slate-700/60 shadow-[0_18px_38px_-14px_rgba(23,32,51,0.16)] flex flex-col justify-between">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-1.5">
                   <span className="text-xs font-extrabold text-[#172033] dark:text-slate-100">
@@ -488,7 +456,7 @@ export const HomePage: React.FC = () => {
                   </span>
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white dark:bg-slate-800 text-[10px] font-semibold text-[#8490A3] dark:text-slate-400 border border-slate-200/70 dark:border-slate-700">
                     <RotateCw className="w-2.5 h-2.5" />
-                    <span>総資産へ</span>
+                    <span>キューブ</span>
                   </span>
                 </div>
 
@@ -608,33 +576,9 @@ export const HomePage: React.FC = () => {
                   </div>
                 </div>
               </div>
-
-              <p className="text-[10px] text-[#8490A3] text-center">
-                上下スワイプまたはタップで「総資産」と切替
-              </p>
             </div>
-          </div>
-        </div>
-
-        {/* 現在の面インジケーター */}
-        <div className="flex items-center justify-center gap-1.5 pt-1">
-          <button
-            type="button"
-            onClick={() => setCubeFace('assets')}
-            className={`h-1.5 rounded-full transition-all ${
-              cubeFace === 'assets' ? 'w-5 bg-[#0F1C36] dark:bg-blue-400' : 'w-1.5 bg-slate-300 dark:bg-slate-700'
-            }`}
-            aria-label="総資産面を表示"
-          />
-          <button
-            type="button"
-            onClick={() => setCubeFace('battle')}
-            className={`h-1.5 rounded-full transition-all ${
-              cubeFace === 'battle' ? 'w-5 bg-[#0F1C36] dark:bg-blue-400' : 'w-1.5 bg-slate-300 dark:bg-slate-700'
-            }`}
-            aria-label="先月対決面を表示"
-          />
-        </div>
+          }
+        />
       </div>
 
       {/* ③ 収支サマリー（通常収支＋特別費を合算した「実際の収支」） */}
