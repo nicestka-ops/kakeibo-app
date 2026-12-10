@@ -2,7 +2,6 @@ import React, { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Box,
-  TrendingDown,
   Trophy,
   Target,
   PieChart,
@@ -50,6 +49,7 @@ export interface CubeRankingItem {
 interface CubeDashboardCardProps {
   assetsFaceNode: React.ReactNode;
   battleFaceNode: React.ReactNode;
+  forecastFaceNode: React.ReactNode;
   hideAmounts: boolean;
   // 面2: 予算
   budgetTotal: number;
@@ -57,14 +57,6 @@ interface CubeDashboardCardProps {
   remainingDaysInMonth: number;
   // 面3: カテゴリTOP3
   topCategories: CubeCategoryItem[];
-  // 面4: 今月の支出予想
-  forecastEstimatedExpense: number;
-  forecastDailyAvg: number;
-  forecastElapsedDays: number;
-  forecastDaysInMonth: number;
-  forecastIsFinalized: boolean;
-  prevMonthExpense: number;
-  cardConfirmedTotal: number;
   // 面6: 歴代支出ランキングTOP5
   expenseRanking: CubeRankingItem[];
 }
@@ -160,18 +152,12 @@ const CUBE_HALF_DEPTH = 134;
 export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
   assetsFaceNode,
   battleFaceNode,
+  forecastFaceNode,
   hideAmounts,
   budgetTotal,
   monthlyExpense,
   remainingDaysInMonth,
   topCategories,
-  forecastEstimatedExpense,
-  forecastDailyAvg,
-  forecastElapsedDays,
-  forecastDaysInMonth,
-  forecastIsFinalized,
-  prevMonthExpense,
-  cardConfirmedTotal,
   expenseRanking,
 }) => {
   const [cubeMat, setCubeMat] = useState<Mat3>(MAT_I);
@@ -316,18 +302,6 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
     budgetRemaining > 0 && remainingDaysInMonth > 0
       ? Math.floor(budgetRemaining / remainingDaysInMonth)
       : 0;
-
-  // 面4: 今月の支出予想計算（通常支出ペース ＋ カード支払い予定額）
-  const totalLandingForecast = forecastEstimatedExpense + cardConfirmedTotal;
-  const forecastBaseTarget = budgetTotal > 0 ? budgetTotal : prevMonthExpense;
-  const forecastBaseLabel = budgetTotal > 0 ? '予算' : '前月実績';
-  const forecastDiff =
-    forecastBaseTarget > 0 ? forecastBaseTarget - totalLandingForecast : null;
-  const regularSharePct =
-    totalLandingForecast > 0
-      ? Math.round((forecastEstimatedExpense / totalLandingForecast) * 100)
-      : 100;
-  const cardSharePct = totalLandingForecast > 0 ? 100 - regularSharePct : 0;
 
   return (
     <div className="space-y-2.5">
@@ -519,101 +493,15 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
             </p>
           </div>
 
-          {/* 面4: 左側面（今月の支出予想：通常ペース＋カード支払い予定） */}
+          {/* 面4: 左側面（月末支出予想・今月支払い予定） */}
           <div
-            className="absolute inset-0 rounded-3xl p-5 sm:p-6 bg-[#F8FAFC] dark:bg-[#151E2F] border border-slate-200/80 dark:border-slate-700/60 shadow-[0_18px_38px_-14px_rgba(23,32,51,0.16)] flex flex-col justify-between"
+            className="absolute inset-0"
             style={{
               transform: `${FACE_BASE_TRANSFORM.forecast} rotateZ(${zAngles.forecast}deg) translateZ(${CUBE_HALF_DEPTH}px)`,
               backfaceVisibility: 'hidden',
             }}
           >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
-                  <TrendingDown className="w-4 h-4" />
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-extrabold text-[#172033] dark:text-slate-100">
-                    今月の支出予想
-                  </span>
-                  <span className="px-1.5 py-0.5 rounded-full bg-slate-200/70 dark:bg-slate-800 text-[10px] font-bold text-[#8490A3]">
-                    {forecastIsFinalized ? '確定' : 'ペース推定'}
-                  </span>
-                </div>
-              </div>
-              <Link
-                to="/forecast"
-                onClick={(e) => e.stopPropagation()}
-                className="text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline"
-              >
-                詳細
-              </Link>
-            </div>
-
-            <div>
-              <p className="text-[11px] text-[#8490A3]">
-                月末着地予想総額（通常ペース＋カード引落）
-              </p>
-              <div className="flex items-baseline justify-between gap-2 mt-0.5 flex-wrap">
-                <p className="text-3xl font-extrabold text-[#172033] dark:text-slate-50 tabular-nums leading-none">
-                  {mask(`${totalLandingForecast.toLocaleString()} 円`)}
-                </p>
-                {forecastDiff !== null && (
-                  <span
-                    className={`text-[11px] font-extrabold tabular-nums ${
-                      forecastDiff >= 0
-                        ? 'text-emerald-700 dark:text-emerald-400'
-                        : 'text-rose-600'
-                    }`}
-                  >
-                    {forecastBaseLabel}比{' '}
-                    {forecastDiff >= 0
-                      ? `${mask(`¥${forecastDiff.toLocaleString()}`)} 余裕`
-                      : `${mask(`¥${Math.abs(forecastDiff).toLocaleString()}`)} 超過`}
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <div className="h-2.5 rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden flex">
-                <div
-                  className="h-full bg-indigo-600 transition-all duration-500"
-                  style={{ width: `${regularSharePct}%` }}
-                />
-                {cardSharePct > 0 && (
-                  <div
-                    className="h-full bg-amber-500 transition-all duration-500"
-                    style={{ width: `${cardSharePct}%` }}
-                  />
-                )}
-              </div>
-              <div className="grid grid-cols-2 gap-2 text-[11px]">
-                <div className="flex items-center justify-between gap-1 bg-white/80 dark:bg-slate-800/70 rounded-xl px-2.5 py-1.5 border border-slate-200/60 dark:border-slate-700/50">
-                  <span className="inline-flex items-center gap-1 text-[#8490A3] truncate">
-                    <span className="w-2 h-2 rounded-full bg-indigo-600 shrink-0" />
-                    <span className="truncate">通常ペース</span>
-                  </span>
-                  <span className="font-extrabold text-[#172033] dark:text-slate-100 tabular-nums shrink-0">
-                    {mask(`¥${forecastEstimatedExpense.toLocaleString()}`)}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-1 bg-white/80 dark:bg-slate-800/70 rounded-xl px-2.5 py-1.5 border border-slate-200/60 dark:border-slate-700/50">
-                  <span className="inline-flex items-center gap-1 text-[#8490A3] truncate">
-                    <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
-                    <span className="truncate">カード支払</span>
-                  </span>
-                  <span className="font-extrabold text-amber-600 dark:text-amber-400 tabular-nums shrink-0">
-                    {mask(`¥${cardConfirmedTotal.toLocaleString()}`)}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <p className="text-[10px] text-[#8490A3] text-center tabular-nums">
-              {forecastElapsedDays}/{forecastDaysInMonth}日経過 ・ 1日平均{' '}
-              {mask(`¥${forecastDailyAvg.toLocaleString()}`)}
-            </p>
+            {forecastFaceNode}
           </div>
 
           {/* 面5: 上面（先月対決） */}

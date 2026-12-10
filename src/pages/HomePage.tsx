@@ -101,8 +101,6 @@ export const HomePage: React.FC = () => {
   const [battleMetric, setBattleMetric] = useState<'expense' | 'net'>('expense');
   const [battleMode, setBattleMode] = useState<'actual' | 'forecast'>('actual');
   const [expandedAccountId, setExpandedAccountId] = useState<string | null>(null);
-  const [isForecastExpanded, setIsForecastExpanded] = useState(false);
-  const [isCardPaymentExpanded, setIsCardPaymentExpanded] = useState(false);
 
   const categoryMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
   const categoryNameMap = useMemo(() => new Map(categories.map((c) => [c.id, c.name])), [categories]);
@@ -301,7 +299,20 @@ export const HomePage: React.FC = () => {
 
   const expenseRanking: CubeRankingItem[] = useMemo(() => {
     return transactions
-      .filter((tx) => tx.type === 'expense' && !tx.transferGroupId)
+      .filter((tx) => {
+        if (tx.type !== 'expense' || tx.transferGroupId) return false;
+        const catName = (tx.categoryId && categoryNameMap.get(tx.categoryId)) || '';
+        const desc = tx.description || '';
+        if (
+          catName.includes('両替') ||
+          catName.includes('調整') ||
+          desc.includes('両替') ||
+          desc.includes('調整')
+        ) {
+          return false;
+        }
+        return true;
+      })
       .sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount))
       .slice(0, 5)
       .map((tx) => {
@@ -319,15 +330,6 @@ export const HomePage: React.FC = () => {
         };
       });
   }, [transactions, categoryNameMap]);
-
-  const totalCardConfirmed = useMemo(
-    () =>
-      assetAccounts.reduce(
-        (sum, acc) => sum + (accountDeductionMap.get(acc.id)?.cardConfirmed ?? 0),
-        0
-      ),
-    [assetAccounts, accountDeductionMap]
-  );
 
   const battleCurrentVal =
     battleMetric === 'expense'
@@ -382,14 +384,153 @@ export const HomePage: React.FC = () => {
           monthlyExpense={monthlyCashFlow.expense}
           remainingDaysInMonth={remainingDaysInMonth}
           topCategories={topCategories}
-          forecastEstimatedExpense={forecast.estimatedExpense}
-          forecastDailyAvg={forecast.dailyAvg}
-          forecastElapsedDays={forecast.elapsedDays}
-          forecastDaysInMonth={forecast.daysInMonth}
-          forecastIsFinalized={forecast.isFinalized}
-          prevMonthExpense={comparison.prevExpense}
-          cardConfirmedTotal={totalCardConfirmed}
           expenseRanking={expenseRanking}
+          forecastFaceNode={
+            <div className="w-full h-full rounded-3xl p-4 sm:p-5 bg-[#F8FAFC] dark:bg-[#151E2F] border border-slate-200/80 dark:border-slate-700/60 shadow-[0_18px_38px_-14px_rgba(23,32,51,0.16)] flex flex-col justify-between">
+              {/* 上段: 月末支出予想 */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-7 h-7 rounded-xl bg-slate-100 dark:bg-slate-800 text-[#172033] dark:text-slate-200 flex items-center justify-center shrink-0">
+                      <TrendingDown className="w-3.5 h-3.5" />
+                    </div>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="text-xs font-extrabold text-[#172033] dark:text-slate-100 truncate">
+                        月末支出予想
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded-full bg-slate-200/70 dark:bg-slate-800 text-[9.5px] font-bold text-[#8490A3] shrink-0">
+                        {forecast.isFinalized ? '確定' : '推定'}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-base font-extrabold text-[#172033] dark:text-slate-50 tabular-nums">
+                      {hideAmounts ? '••••' : `¥${forecast.estimatedExpense.toLocaleString()}`}
+                    </span>
+                    <Link
+                      to="/forecast"
+                      onClick={(e) => e.stopPropagation()}
+                      className="text-[10.5px] font-bold text-blue-600 dark:text-blue-400 hover:underline"
+                    >
+                      詳細
+                    </Link>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 text-[10.5px] text-[#8490A3] tabular-nums">
+                  <span className="truncate">
+                    1日平均 {maskText(`¥${forecast.dailyAvg.toLocaleString()}`)} ・ 予定込{' '}
+                    {maskText(`¥${forecastExpenseWithPlanned.toLocaleString()}`)}
+                  </span>
+                  {budgetDiff !== null && (
+                    <span
+                      className={`font-bold shrink-0 ${
+                        budgetDiff < 0
+                          ? 'text-rose-600'
+                          : 'text-emerald-700 dark:text-emerald-400'
+                      }`}
+                    >
+                      {budgetDiff < 0
+                        ? `予算超過 ${maskText(`${Math.abs(budgetDiff).toLocaleString()}円`)}`
+                        : `予算残 ${maskText(`${budgetDiff.toLocaleString()}円`)}`}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="border-t border-slate-200/80 dark:border-slate-700/60 my-1.5" />
+
+              {/* 下段: 今月支払い予定（カード） */}
+              {primaryCardBankInfo ? (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="w-7 h-7 rounded-xl bg-slate-100 dark:bg-slate-800 text-[#172033] dark:text-slate-200 flex items-center justify-center shrink-0">
+                        <CreditCard className="w-3.5 h-3.5" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-extrabold text-[#172033] dark:text-slate-100 truncate">
+                          今月支払い予定（カード）
+                        </p>
+                        <p className="text-[9.5px] text-[#8490A3] truncate">
+                          {primaryCardBankInfo.scheduleLabel}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        window.dispatchEvent(new CustomEvent('kakeibo:open-planned-modal'));
+                      }}
+                      className="w-7 h-7 rounded-full bg-slate-200/70 dark:bg-slate-800 text-[#172033] dark:text-slate-200 flex items-center justify-center shrink-0 hover:bg-slate-300/70 active:scale-95 transition"
+                      aria-label="支出予定を追加"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1.5 text-center">
+                    <div className="rounded-xl bg-white/80 dark:bg-slate-800/70 px-1.5 py-1.5 border border-slate-200/60 dark:border-slate-700/50">
+                      <p className="text-[9.5px] text-[#8490A3]">確定</p>
+                      <p className="text-[11px] font-extrabold text-[#172033] dark:text-slate-100 tabular-nums truncate">
+                        {hideAmounts ? '••••' : `¥${primaryCardBankInfo.confirmed.toLocaleString()}`}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-white/80 dark:bg-slate-800/70 px-1.5 py-1.5 border border-slate-200/60 dark:border-slate-700/50">
+                      <p className="text-[9.5px] text-[#8490A3]">速報</p>
+                      <p className="text-[11px] font-extrabold text-[#172033] dark:text-slate-100 tabular-nums truncate">
+                        {hideAmounts
+                          ? '••••'
+                          : `¥${primaryCardBankInfo.preliminary.toLocaleString()}`}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-white/80 dark:bg-slate-800/70 px-1.5 py-1.5 border border-slate-200/60 dark:border-slate-700/50">
+                      <p className="text-[9.5px] text-[#8490A3]">支払後</p>
+                      <p
+                        className={`text-[11px] font-extrabold tabular-nums truncate ${
+                          primaryCardBankInfo.afterConfirmed >= 0
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-rose-600'
+                        }`}
+                      >
+                        {hideAmounts
+                          ? '••••'
+                          : `¥${primaryCardBankInfo.afterConfirmed.toLocaleString()}`}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between text-[10px] text-[#8490A3] tabular-nums">
+                    <span className="truncate">
+                      {primaryCardBankInfo.bankAcc.name}{' '}
+                      {hideAmounts ? '••••' : `¥${primaryCardBankInfo.bankBal.toLocaleString()}`}
+                    </span>
+                    <span className="shrink-0">
+                      来月支払後{' '}
+                      {hideAmounts
+                        ? '••••'
+                        : `¥${primaryCardBankInfo.afterNextMonth.toLocaleString()}`}
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between py-2">
+                  <span className="text-xs text-[#8490A3]">カード支払い連携口座なし</span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      window.dispatchEvent(new CustomEvent('kakeibo:open-planned-modal'));
+                    }}
+                    className="px-3 py-1 rounded-full bg-slate-200/70 dark:bg-slate-800 text-[11px] font-bold text-[#172033] dark:text-slate-200"
+                  >
+                    + 予定追加
+                  </button>
+                </div>
+              )}
+            </div>
+          }
           assetsFaceNode={
             <div
               className="w-full h-full rounded-3xl p-5 sm:p-6 text-white overflow-hidden shadow-[0_18px_38px_-14px_rgba(15,23,42,0.52)] flex flex-col justify-between"
@@ -743,154 +884,6 @@ export const HomePage: React.FC = () => {
             </BarChart>
           </ResponsiveContainer>
         </div>
-      </div>
-
-      {/* ⑤ 月末支出予測・クレジットカード支払い予定 */}
-      <div className="border-t border-slate-100 dark:border-slate-800/80 divide-y divide-slate-100 dark:divide-slate-800/80 animate-stagger-4">
-        <div className="py-3.5">
-          <button
-            type="button"
-            onClick={() => setIsForecastExpanded((prev) => !prev)}
-            className="w-full flex items-center justify-between gap-2 text-left py-1"
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 text-[#172033] dark:text-slate-200 flex items-center justify-center shrink-0">
-                <TrendingDown className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <p className="text-xs font-bold text-[#172033] dark:text-slate-100">
-                    月末支出予測
-                  </p>
-                  <span className="text-[10px] font-bold text-[#8490A3]">
-                    {forecast.isFinalized ? '確定' : '推定'}
-                  </span>
-                </div>
-                <p className="text-[11px] text-[#8490A3] mt-0.5 tabular-nums">
-                  {budgetDiff !== null
-                    ? budgetDiff < 0
-                      ? `予算超過 ${Math.abs(budgetDiff).toLocaleString()}円`
-                      : `予算残 ${budgetDiff.toLocaleString()}円`
-                    : `1日平均 ¥${forecast.dailyAvg.toLocaleString()}`}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              <span className="text-base font-extrabold text-[#172033] dark:text-slate-50 tabular-nums">
-                {hideAmounts ? '••••' : `¥${forecast.estimatedExpense.toLocaleString()}`}
-              </span>
-              <ChevronDown
-                className={`w-4 h-4 text-[#8490A3] transition-transform duration-300 ${
-                  isForecastExpanded ? 'rotate-180 text-blue-600' : ''
-                }`}
-              />
-            </div>
-          </button>
-
-          <div className="accordion-grid" data-open={isForecastExpanded}>
-            <div className="accordion-inner">
-              <div className="pt-3 pl-12 space-y-2 text-xs">
-                <p className="text-[11px] text-[#8490A3]">
-                  実績 ¥{forecast.actualExpense.toLocaleString()} ÷ {forecast.elapsedDays}日 ×{' '}
-                  {forecast.daysInMonth}日（1日平均 ¥{forecast.dailyAvg.toLocaleString()}）
-                </p>
-                <div className="flex items-center justify-between">
-                  <span className="text-[#8490A3]">予定込み支出（実績＋未完了予定）</span>
-                  <span className="font-extrabold text-amber-600 tabular-nums">
-                    {maskText(`¥${forecastExpenseWithPlanned.toLocaleString()}`)}
-                  </span>
-                </div>
-                <Link
-                  to="/forecast"
-                  className="inline-flex items-center gap-1 font-bold text-blue-600 dark:text-blue-400"
-                >
-                  <span>詳しい支出予測を見る</span>
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </Link>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {primaryCardBankInfo && (
-          <div className="py-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => setIsCardPaymentExpanded((prev) => !prev)}
-                className="flex-1 flex items-center justify-between gap-2 text-left py-1 min-w-0"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 text-[#172033] dark:text-slate-200 flex items-center justify-center shrink-0">
-                    <CreditCard className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-[#172033] dark:text-slate-100 truncate">
-                      今月支払い予定（カード）
-                    </p>
-                    <p className="text-[11px] text-[#8490A3] mt-0.5 tabular-nums truncate">
-                      確定 {hideAmounts ? '••••' : `¥${primaryCardBankInfo.confirmed.toLocaleString()}`}{' '}
-                      ・ 速報 {hideAmounts ? '••••' : `¥${primaryCardBankInfo.preliminary.toLocaleString()}`}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  <div className="text-right">
-                    <p className="text-[10px] text-[#8490A3]">支払後</p>
-                    <span className="text-sm font-extrabold text-emerald-700 dark:text-emerald-400 tabular-nums">
-                      {hideAmounts
-                        ? '••••'
-                        : `¥${primaryCardBankInfo.afterConfirmed.toLocaleString()}`}
-                    </span>
-                  </div>
-                  <ChevronDown
-                    className={`w-4 h-4 text-[#8490A3] transition-transform duration-300 ${
-                      isCardPaymentExpanded ? 'rotate-180 text-blue-600' : ''
-                    }`}
-                  />
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => window.dispatchEvent(new CustomEvent('kakeibo:open-planned-modal'))}
-                className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 text-[#172033] dark:text-slate-200 flex items-center justify-center shrink-0 hover:bg-slate-200 active:scale-95 transition"
-                aria-label="支出予定を追加"
-              >
-                <Plus className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="accordion-grid" data-open={isCardPaymentExpanded}>
-              <div className="accordion-inner">
-                <div className="pt-3 pl-12 space-y-1.5 text-xs">
-                  <div className="flex justify-between text-[#8490A3]">
-                    <span>引落スケジュール</span>
-                    <span className="font-semibold text-[#172033] dark:text-slate-200">
-                      {primaryCardBankInfo.scheduleLabel}
-                    </span>
-                  </div>
-                  <div className="flex justify-between text-[#8490A3]">
-                    <span>{primaryCardBankInfo.bankAcc.name} 現在残高</span>
-                    <span className="font-bold text-[#172033] dark:text-slate-100 tabular-nums">
-                      {hideAmounts ? '••••' : `¥${primaryCardBankInfo.bankBal.toLocaleString()}`}
-                    </span>
-                  </div>
-                  <div className="flex justify-between text-[#8490A3]">
-                    <span>来月支払い後見込み</span>
-                    <span className="font-bold text-[#172033] dark:text-slate-100 tabular-nums">
-                      {hideAmounts
-                        ? '••••'
-                        : `¥${primaryCardBankInfo.afterNextMonth.toLocaleString()}`}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
       </div>
 
       {/* ⑥ 口座残高・利用可能残高 */}
