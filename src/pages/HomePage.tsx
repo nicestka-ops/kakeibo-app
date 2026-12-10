@@ -12,8 +12,15 @@ import {
 import {
   calculateSpecialExpenseTotals,
   generateAssetTrend,
-  generateMonthlyTrend,
+  generateMonthlyExpenseBreakdownTrend,
 } from '@/services/calculation/balanceEngine';
+import {
+  ExpenseBreakdownTooltip,
+  ExpenseStackedLegend,
+  REGULAR_EXPENSE_COLOR,
+  SPECIAL_EXPENSE_COLOR,
+  StackedTopRoundedBarShape,
+} from '@/components/charts/StackedExpenseBar';
 import { getTodayDateString } from '@/services/calculation/cardBilling';
 import {
   BarChart,
@@ -159,14 +166,14 @@ export const HomePage: React.FC = () => {
 
   const monthlyExpenseTrend = useMemo(
     () =>
-      generateMonthlyTrend(transactions, 6, categoryNameMap).map((d) => ({
+      generateMonthlyExpenseBreakdownTrend(transactions, 6, categoryNameMap).map((d) => ({
         ...d,
         label: `${parseInt(d.month.slice(5), 10)}月`,
         shortLabel:
-          d.expense >= 10000
-            ? `${(d.expense / 10000).toFixed(1)}万円`
-            : d.expense > 0
-            ? `${Math.round(d.expense / 1000)}千円`
+          d.totalExpense >= 10000
+            ? `${(d.totalExpense / 10000).toFixed(1)}万円`
+            : d.totalExpense > 0
+            ? `${Math.round(d.totalExpense / 1000)}千円`
             : '0',
       })),
     [transactions, categoryNameMap]
@@ -691,8 +698,8 @@ export const HomePage: React.FC = () => {
         </div>
       </div>
 
-      {/* ④ 支出推移グラフ */}
-      <div className="pt-2 space-y-3 animate-stagger-3">
+      {/* ④ 支出推移グラフ（通常費＋特別費のスタック棒グラフ） */}
+      <div className="pt-2 space-y-2.5 animate-stagger-3">
         <div className="flex items-center justify-between px-1">
           <h2 className="text-base font-extrabold text-[#172033] dark:text-slate-50">
             今月の支出推移
@@ -704,6 +711,10 @@ export const HomePage: React.FC = () => {
             <span>詳細</span>
             <ChevronRight className="w-3.5 h-3.5" />
           </Link>
+        </div>
+
+        <div className="px-1">
+          <ExpenseStackedLegend />
         </div>
 
         <div className="h-44">
@@ -720,16 +731,31 @@ export const HomePage: React.FC = () => {
                 tickLine={false}
               />
               <YAxis hide />
-              <Tooltip
-                formatter={(v: number) => [`¥${v.toLocaleString()}`, '支出']}
-                contentStyle={{
-                  borderRadius: 12,
-                  border: 'none',
-                  boxShadow: '0 4px 14px rgba(15,23,42,0.12)',
-                  fontSize: '12px',
-                }}
+              <Tooltip content={<ExpenseBreakdownTooltip />} />
+              <Bar
+                dataKey="regularExpense"
+                name="通常費"
+                stackId="expense"
+                fill={REGULAR_EXPENSE_COLOR}
+                shape={(props: unknown) => (
+                  <StackedTopRoundedBarShape
+                    {...(props as Record<string, unknown>)}
+                    isTopSegment={false}
+                  />
+                )}
               />
-              <Bar dataKey="expense" name="支出" fill="#77B3FF" radius={[10, 10, 0, 0]}>
+              <Bar
+                dataKey="specialExpense"
+                name="特別費"
+                stackId="expense"
+                fill={SPECIAL_EXPENSE_COLOR}
+                shape={(props: unknown) => (
+                  <StackedTopRoundedBarShape
+                    {...(props as Record<string, unknown>)}
+                    isTopSegment={true}
+                  />
+                )}
+              >
                 <LabelList
                   dataKey="shortLabel"
                   position="top"

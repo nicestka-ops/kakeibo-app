@@ -310,6 +310,46 @@ export function generateMonthlyTrend(
 }
 
 /**
+ * 過去N ヶ月分の「収入」「通常費」「特別費」「合計支出」の月別トレンドを返す。
+ */
+export function generateMonthlyExpenseBreakdownTrend(
+  transactions: Transaction[],
+  monthsCount: number = 6,
+  categoryNameMap?: Map<string, string>
+): Array<{
+  month: string;
+  income: number;
+  regularExpense: number;
+  specialExpense: number;
+  totalExpense: number;
+}> {
+  const result: Array<{
+    month: string;
+    income: number;
+    regularExpense: number;
+    specialExpense: number;
+    totalExpense: number;
+  }> = [];
+  const now = new Date();
+
+  for (let i = monthsCount - 1; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    const flow = calculateMonthlyCashFlow(transactions, ym, categoryNameMap);
+    const { monthlySpecialExpense } = calculateSpecialExpenseTotals(transactions, ym);
+    result.push({
+      month: ym,
+      income: flow.income,
+      regularExpense: flow.expense,
+      specialExpense: monthlySpecialExpense,
+      totalExpense: flow.expense + monthlySpecialExpense,
+    });
+  }
+
+  return result;
+}
+
+/**
  * 過去N ヶ月分の本当の資産推移を返す。
  * 各月末時点での口座残高を再計算し、総資産・総負債・純資産を算出する。
  * - asOfDate として各月末日を指定して calculateAccountBalances を呼ぶ

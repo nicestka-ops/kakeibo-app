@@ -3,10 +3,18 @@ import { useApp } from '@/contexts/AppContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { SubPageHeader } from '@/components/common/SubPageHeader';
 import {
+  generateMonthlyExpenseBreakdownTrend,
   generateMonthlyTrend,
   isExcludedFromCashFlow,
   isExchangeCategory,
 } from '@/services/calculation/balanceEngine';
+import {
+  ExpenseBreakdownTooltip,
+  ExpenseStackedLegend,
+  REGULAR_EXPENSE_COLOR,
+  SPECIAL_EXPENSE_COLOR,
+  StackedTopRoundedBarShape,
+} from '@/components/charts/StackedExpenseBar';
 import { getDaysInYearMonth, getNextYearMonth, getPreviousYearMonth } from '@/services/calculation/forecast';
 import {
   BarChart,
@@ -38,6 +46,15 @@ export const CashflowTrendView: React.FC = () => {
   const trend12 = useMemo(
     () =>
       generateMonthlyTrend(transactions, 12, categoryNameMap).map((d) => ({
+        ...d,
+        label: `${parseInt(d.month.slice(5), 10)}月`,
+      })),
+    [transactions, categoryNameMap]
+  );
+
+  const trend12Breakdown = useMemo(
+    () =>
+      generateMonthlyExpenseBreakdownTrend(transactions, 12, categoryNameMap).map((d) => ({
         ...d,
         label: `${parseInt(d.month.slice(5), 10)}月`,
       })),
@@ -194,18 +211,44 @@ export const CashflowTrendView: React.FC = () => {
 
       {/* 12ヶ月 収入・支出 */}
       <div className="rounded-3xl p-5 bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 shadow-sm space-y-3">
-        <h2 className="text-sm font-extrabold text-slate-900 dark:text-slate-50">
-          月別の収入・支出（12ヶ月）
-        </h2>
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <h2 className="text-sm font-extrabold text-slate-900 dark:text-slate-50">
+            月別の収入・支出（12ヶ月）
+          </h2>
+          <ExpenseStackedLegend showIncome incomeColor={customColors.income} />
+        </div>
         <div className="h-52">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={trend12} margin={{ top: 5, right: 5, left: -18, bottom: 0 }}>
+            <BarChart data={trend12Breakdown} margin={{ top: 5, right: 5, left: -18, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
               <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
               <YAxis tick={{ fontSize: 10, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
-              <Tooltip formatter={(v: number) => `${v.toLocaleString()} 円`} />
+              <Tooltip content={<ExpenseBreakdownTooltip showIncome />} />
               <Bar dataKey="income" name="収入" fill={customColors.income} radius={[3, 3, 0, 0]} />
-              <Bar dataKey="expense" name="支出" fill={customColors.expense} radius={[3, 3, 0, 0]} />
+              <Bar
+                dataKey="regularExpense"
+                name="通常費"
+                stackId="expense"
+                fill={REGULAR_EXPENSE_COLOR}
+                shape={(props: unknown) => (
+                  <StackedTopRoundedBarShape
+                    {...(props as Record<string, unknown>)}
+                    isTopSegment={false}
+                  />
+                )}
+              />
+              <Bar
+                dataKey="specialExpense"
+                name="特別費"
+                stackId="expense"
+                fill={SPECIAL_EXPENSE_COLOR}
+                shape={(props: unknown) => (
+                  <StackedTopRoundedBarShape
+                    {...(props as Record<string, unknown>)}
+                    isTopSegment={true}
+                  />
+                )}
+              />
             </BarChart>
           </ResponsiveContainer>
         </div>
