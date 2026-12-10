@@ -300,24 +300,34 @@ export const HomePage: React.FC = () => {
   }, [categoryBreakdown, categoryMap]);
 
   const expenseRanking: CubeRankingItem[] = useMemo(() => {
-    const monthTotals = new Map<string, number>();
-    for (const tx of transactions) {
-      if (tx.type !== 'expense' || tx.transferGroupId) continue;
-      const ym = tx.date.slice(0, 7);
-      monthTotals.set(ym, (monthTotals.get(ym) ?? 0) + tx.amount);
-    }
-    return Array.from(monthTotals.entries())
-      .sort((a, b) => b[1] - a[1])
+    return transactions
+      .filter((tx) => tx.type === 'expense' && !tx.transferGroupId)
+      .sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount))
       .slice(0, 5)
-      .map(([ym, amount]) => {
-        const [y, m] = ym.split('-');
+      .map((tx) => {
+        const parts = tx.date.split('-');
+        const dateLabel =
+          parts.length === 3
+            ? `${parts[0]}/${parseInt(parts[1], 10)}/${parseInt(parts[2], 10)}`
+            : tx.date;
         return {
-          yearMonth: ym,
-          label: `${y}年${parseInt(m, 10)}月`,
-          amount,
+          id: tx.id,
+          title: tx.description || '無題の支出',
+          categoryName: (tx.categoryId && categoryNameMap.get(tx.categoryId)) || '未分類',
+          dateLabel,
+          amount: Math.round(Math.abs(tx.amount)),
         };
       });
-  }, [transactions]);
+  }, [transactions, categoryNameMap]);
+
+  const totalCardConfirmed = useMemo(
+    () =>
+      assetAccounts.reduce(
+        (sum, acc) => sum + (accountDeductionMap.get(acc.id)?.cardConfirmed ?? 0),
+        0
+      ),
+    [assetAccounts, accountDeductionMap]
+  );
 
   const battleCurrentVal =
     battleMetric === 'expense'
@@ -378,6 +388,7 @@ export const HomePage: React.FC = () => {
           forecastDaysInMonth={forecast.daysInMonth}
           forecastIsFinalized={forecast.isFinalized}
           prevMonthExpense={comparison.prevExpense}
+          cardConfirmedTotal={totalCardConfirmed}
           expenseRanking={expenseRanking}
           assetsFaceNode={
             <div

@@ -40,8 +40,10 @@ export interface CubeCategoryItem {
 }
 
 export interface CubeRankingItem {
-  yearMonth: string;
-  label: string;
+  id: string;
+  title: string;
+  categoryName: string;
+  dateLabel: string;
   amount: number;
 }
 
@@ -62,6 +64,7 @@ interface CubeDashboardCardProps {
   forecastDaysInMonth: number;
   forecastIsFinalized: boolean;
   prevMonthExpense: number;
+  cardConfirmedTotal: number;
   // 面6: 歴代支出ランキングTOP5
   expenseRanking: CubeRankingItem[];
 }
@@ -168,6 +171,7 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
   forecastDaysInMonth,
   forecastIsFinalized,
   prevMonthExpense,
+  cardConfirmedTotal,
   expenseRanking,
 }) => {
   const [cubeMat, setCubeMat] = useState<Mat3>(MAT_I);
@@ -313,18 +317,17 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
       ? Math.floor(budgetRemaining / remainingDaysInMonth)
       : 0;
 
-  // 面4: 今月の支出予想計算
+  // 面4: 今月の支出予想計算（通常支出ペース ＋ カード支払い予定額）
+  const totalLandingForecast = forecastEstimatedExpense + cardConfirmedTotal;
   const forecastBaseTarget = budgetTotal > 0 ? budgetTotal : prevMonthExpense;
   const forecastBaseLabel = budgetTotal > 0 ? '予算' : '前月実績';
   const forecastDiff =
-    forecastBaseTarget > 0 ? forecastBaseTarget - forecastEstimatedExpense : null;
-  const forecastGaugePct =
-    forecastBaseTarget > 0
-      ? Math.min(100, Math.round((forecastEstimatedExpense / forecastBaseTarget) * 100))
-      : Math.min(100, Math.round((forecastElapsedDays / Math.max(1, forecastDaysInMonth)) * 100));
-
-  // 面6: 歴代支出ランキング最大額
-  const rankingMax = Math.max(1, ...expenseRanking.map((r) => r.amount));
+    forecastBaseTarget > 0 ? forecastBaseTarget - totalLandingForecast : null;
+  const regularSharePct =
+    totalLandingForecast > 0
+      ? Math.round((forecastEstimatedExpense / totalLandingForecast) * 100)
+      : 100;
+  const cardSharePct = totalLandingForecast > 0 ? 100 - regularSharePct : 0;
 
   return (
     <div className="space-y-2.5">
@@ -516,7 +519,7 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
             </p>
           </div>
 
-          {/* 面4: 左側面（今月の支出予想） */}
+          {/* 面4: 左側面（今月の支出予想：通常ペース＋カード支払い予定） */}
           <div
             className="absolute inset-0 rounded-3xl p-5 sm:p-6 bg-[#F8FAFC] dark:bg-[#151E2F] border border-slate-200/80 dark:border-slate-700/60 shadow-[0_18px_38px_-14px_rgba(23,32,51,0.16)] flex flex-col justify-between"
             style={{
@@ -549,48 +552,67 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
 
             <div>
               <p className="text-[11px] text-[#8490A3]">
-                今月末時点の着地予想（1日平均 {mask(`¥${forecastDailyAvg.toLocaleString()}`)}）
+                月末着地予想総額（通常ペース＋カード引落）
               </p>
-              <p className="text-3xl font-extrabold text-[#172033] dark:text-slate-50 tabular-nums mt-0.5">
-                {mask(`${forecastEstimatedExpense.toLocaleString()} 円`)}
-              </p>
-            </div>
-
-            <div className="space-y-1.5">
-              <div className="flex justify-between text-xs">
-                <span className="text-[#8490A3]">
-                  {forecastBaseTarget > 0 ? `${forecastBaseLabel}との比較` : '月の経過'}
-                </span>
-                {forecastDiff !== null ? (
+              <div className="flex items-baseline justify-between gap-2 mt-0.5 flex-wrap">
+                <p className="text-3xl font-extrabold text-[#172033] dark:text-slate-50 tabular-nums leading-none">
+                  {mask(`${totalLandingForecast.toLocaleString()} 円`)}
+                </p>
+                {forecastDiff !== null && (
                   <span
-                    className={`font-extrabold tabular-nums ${
+                    className={`text-[11px] font-extrabold tabular-nums ${
                       forecastDiff >= 0
                         ? 'text-emerald-700 dark:text-emerald-400'
                         : 'text-rose-600'
                     }`}
                   >
+                    {forecastBaseLabel}比{' '}
                     {forecastDiff >= 0
                       ? `${mask(`¥${forecastDiff.toLocaleString()}`)} 余裕`
-                      : `${mask(`¥${Math.abs(forecastDiff).toLocaleString()}`)} 超過見込み`}
-                  </span>
-                ) : (
-                  <span className="font-bold text-[#172033] dark:text-slate-200 tabular-nums">
-                    {forecastElapsedDays} / {forecastDaysInMonth}日
+                      : `${mask(`¥${Math.abs(forecastDiff).toLocaleString()}`)} 超過`}
                   </span>
                 )}
               </div>
-              <div className="h-2.5 rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
+            </div>
+
+            <div className="space-y-2">
+              <div className="h-2.5 rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden flex">
                 <div
-                  className={`h-full rounded-full transition-all duration-500 ${
-                    forecastDiff !== null && forecastDiff < 0 ? 'bg-rose-500' : 'bg-indigo-600'
-                  }`}
-                  style={{ width: `${forecastGaugePct}%` }}
+                  className="h-full bg-indigo-600 transition-all duration-500"
+                  style={{ width: `${regularSharePct}%` }}
                 />
+                {cardSharePct > 0 && (
+                  <div
+                    className="h-full bg-amber-500 transition-all duration-500"
+                    style={{ width: `${cardSharePct}%` }}
+                  />
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-[11px]">
+                <div className="flex items-center justify-between gap-1 bg-white/80 dark:bg-slate-800/70 rounded-xl px-2.5 py-1.5 border border-slate-200/60 dark:border-slate-700/50">
+                  <span className="inline-flex items-center gap-1 text-[#8490A3] truncate">
+                    <span className="w-2 h-2 rounded-full bg-indigo-600 shrink-0" />
+                    <span className="truncate">通常ペース</span>
+                  </span>
+                  <span className="font-extrabold text-[#172033] dark:text-slate-100 tabular-nums shrink-0">
+                    {mask(`¥${forecastEstimatedExpense.toLocaleString()}`)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-1 bg-white/80 dark:bg-slate-800/70 rounded-xl px-2.5 py-1.5 border border-slate-200/60 dark:border-slate-700/50">
+                  <span className="inline-flex items-center gap-1 text-[#8490A3] truncate">
+                    <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
+                    <span className="truncate">カード支払</span>
+                  </span>
+                  <span className="font-extrabold text-amber-600 dark:text-amber-400 tabular-nums shrink-0">
+                    {mask(`¥${cardConfirmedTotal.toLocaleString()}`)}
+                  </span>
+                </div>
               </div>
             </div>
 
             <p className="text-[10px] text-[#8490A3] text-center tabular-nums">
-              {forecastElapsedDays}日経過時点のペース × {forecastDaysInMonth}日で算出
+              {forecastElapsedDays}/{forecastDaysInMonth}日経過 ・ 1日平均{' '}
+              {mask(`¥${forecastDailyAvg.toLocaleString()}`)}
             </p>
           </div>
 
@@ -605,7 +627,7 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
             {battleFaceNode}
           </div>
 
-          {/* 面6: 下面（歴代の支出ランキング TOP5） */}
+          {/* 面6: 下面（歴代の支出ランキング TOP5：単発の支出履歴ベース） */}
           <div
             className="absolute inset-0 rounded-3xl p-4 sm:p-5 bg-[#F8FAFC] dark:bg-[#151E2F] border border-slate-200/80 dark:border-slate-700/60 shadow-[0_18px_38px_-14px_rgba(23,32,51,0.16)] flex flex-col justify-between"
             style={{
@@ -623,11 +645,11 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
                 </span>
               </div>
               <Link
-                to="/analytics/trend"
+                to="/transactions"
                 onClick={(e) => e.stopPropagation()}
                 className="text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline"
               >
-                推移へ
+                履歴へ
               </Link>
             </div>
 
@@ -637,45 +659,44 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
               </p>
             ) : (
               <div className="space-y-1.5 my-auto">
-                {expenseRanking.slice(0, 5).map((item, idx) => {
-                  const pct = Math.max(8, Math.round((item.amount / rankingMax) * 100));
-                  return (
-                    <div key={item.yearMonth} className="space-y-0.5">
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="inline-flex items-center gap-1.5 font-bold text-[#172033] dark:text-slate-100">
-                          <span
-                            className={`w-4 h-4 rounded-full text-[10px] font-extrabold flex items-center justify-center ${
-                              idx === 0
-                                ? 'bg-amber-400 text-slate-950'
-                                : idx === 1
-                                ? 'bg-slate-300 text-slate-900'
-                                : idx === 2
-                                ? 'bg-amber-700/80 text-white'
-                                : 'bg-slate-200 dark:bg-slate-800 text-[#8490A3]'
-                            }`}
-                          >
-                            {idx + 1}
-                          </span>
-                          <span>{item.label}</span>
-                        </span>
-                        <span className="font-extrabold tabular-nums text-[#172033] dark:text-slate-100">
-                          {mask(`¥${item.amount.toLocaleString()}`)}
-                        </span>
-                      </div>
-                      <div className="h-1.5 rounded-full bg-slate-200/70 dark:bg-slate-800 overflow-hidden">
-                        <div
-                          className="h-full rounded-full bg-gradient-to-r from-blue-600 to-indigo-500 transition-all duration-500"
-                          style={{ width: `${pct}%` }}
-                        />
+                {expenseRanking.slice(0, 5).map((item, idx) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between gap-2 py-0.5"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className={`w-4 h-4 rounded-full text-[10px] font-extrabold flex items-center justify-center shrink-0 ${
+                          idx === 0
+                            ? 'bg-amber-400 text-slate-950'
+                            : idx === 1
+                            ? 'bg-slate-300 text-slate-900'
+                            : idx === 2
+                            ? 'bg-amber-700/80 text-white'
+                            : 'bg-slate-200 dark:bg-slate-800 text-[#8490A3]'
+                        }`}
+                      >
+                        {idx + 1}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-bold text-[#172033] dark:text-slate-100 truncate leading-tight">
+                          {item.title}
+                        </p>
+                        <p className="text-[9.5px] text-[#8490A3] truncate leading-tight">
+                          {item.dateLabel} ・ {item.categoryName}
+                        </p>
                       </div>
                     </div>
-                  );
-                })}
+                    <span className="text-[11px] font-extrabold tabular-nums text-[#172033] dark:text-slate-100 shrink-0">
+                      {mask(`¥${item.amount.toLocaleString()}`)}
+                    </span>
+                  </div>
+                ))}
               </div>
             )}
 
             <p className="text-[10px] text-[#8490A3] text-center">
-              過去の記録から月別支出額の上位5ヶ月を集計
+              全期間の単発支出から高額トップ5を自動抽出
             </p>
           </div>
         </div>
