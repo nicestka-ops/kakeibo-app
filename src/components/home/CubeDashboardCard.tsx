@@ -1,10 +1,12 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Box,
   Trophy,
   Target,
   PieChart,
+  Pause,
+  Play,
 } from 'lucide-react';
 
 export type CubeFaceId =
@@ -170,8 +172,15 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
     ranking: 0,
   });
 
+  const [autoRotate, setAutoRotate] = useState(true);
+  const pauseUntilRef = useRef<number>(0);
+  const autoStepRef = useRef<number>(0);
   const pointerStartRef = useRef<{ x: number; y: number } | null>(null);
   const swipedRef = useRef(false);
+
+  const pauseAutoBriefly = () => {
+    pauseUntilRef.current = Date.now() + 8000;
+  };
 
   const activeFace = getFrontFace(cubeMat);
   const activeIndex = Math.max(
@@ -187,7 +196,41 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
     setCubeMat(nextMat);
   };
 
+  useEffect(() => {
+    if (!autoRotate) return;
+    const sequence: Array<'right' | 'down' | 'left' | 'up'> = [
+      'right',
+      'right',
+      'down',
+      'right',
+      'up',
+      'right',
+    ];
+    const timer = window.setInterval(() => {
+      if (Date.now() < pauseUntilRef.current) return;
+      const dir = sequence[autoStepRef.current % sequence.length];
+      autoStepRef.current += 1;
+      const delta =
+        dir === 'left'
+          ? MAT_RY_POS90
+          : dir === 'right'
+            ? MAT_RY_NEG90
+            : dir === 'down'
+              ? MAT_RX_NEG90
+              : MAT_RX_POS90;
+      setCubeMat((prev) => {
+        const nextMat = mulMat3(delta, prev);
+        const nextFace = getFrontFace(nextMat);
+        const nextZ = getUprightZAngle(nextMat, nextFace);
+        setZAngles((zPrev) => (zPrev[nextFace] === nextZ ? zPrev : { ...zPrev, [nextFace]: nextZ }));
+        return nextMat;
+      });
+    }, 4500);
+    return () => window.clearInterval(timer);
+  }, [autoRotate]);
+
   const rotateDirection = (dir: 'left' | 'right' | 'up' | 'down') => {
+    pauseAutoBriefly();
     // View-space 90-degree rotation so every swipe/edge-tap matches screen direction
     const delta =
       dir === 'left'
@@ -201,6 +244,7 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
   };
 
   const jumpToFace = (targetFace: CubeFaceId) => {
+    pauseAutoBriefly();
     if (targetFace === activeFace) return;
 
     // Try a single 90-degree rotation first for natural animation
@@ -311,9 +355,20 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
           <Box className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
           <span>{activeMeta.label}</span>
         </div>
-        <span className="text-[11px] font-bold text-[#8490A3] dark:text-slate-400 tabular-nums">
-          {activeIndex + 1} / {CUBE_FACES.length} 面 ・ スワイプ/端タップ
-        </span>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setAutoRotate((v) => !v)}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition"
+            title={autoRotate ? '自動回転を一時停止' : '自動回転を再開'}
+          >
+            {autoRotate ? <Pause className="w-2.5 h-2.5" /> : <Play className="w-2.5 h-2.5" />}
+            <span>{autoRotate ? '自動' : '停止'}</span>
+          </button>
+          <span className="text-[11px] font-bold text-[#8490A3] dark:text-slate-400 tabular-nums">
+            {activeIndex + 1} / {CUBE_FACES.length} 面
+          </span>
+        </div>
       </div>
 
       {/* 6面 3D キューブ本体（矢印ボタンなし） */}
@@ -330,7 +385,7 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
           className="relative w-full h-full"
           style={{
             transformStyle: 'preserve-3d',
-            transition: 'transform 560ms cubic-bezier(0.22, 1, 0.36, 1)',
+            transition: 'transform 700ms cubic-bezier(0.22, 1, 0.36, 1)',
             transform: matToCssMatrix3d(cubeMat, CUBE_HALF_DEPTH),
           }}
         >

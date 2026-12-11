@@ -11,6 +11,11 @@ interface TransactionFormModalProps {
   initialType?: 'expense' | 'income' | 'transfer';
 }
 
+function getLocalTodayStr(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
 export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
   isOpen,
   onClose,
@@ -23,9 +28,10 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
   const [type, setType] = useState<TransactionType>(initialType);
   const [amountStr, setAmountStr] = useState<string>('0');
   const [date, setDate] = useState<string>(() => {
-    const today = new Date().toISOString().split('T')[0];
+    const today = getLocalTodayStr();
     return today.startsWith(selectedYearMonth) ? today : `${selectedYearMonth}-01`;
   });
+  const [formError, setFormError] = useState<string | null>(null);
   const [accountId, setAccountId] = useState<string>('');
   const [toAccountId, setToAccountId] = useState<string>('');
   const [categoryId, setCategoryId] = useState<string>('');
@@ -38,6 +44,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
+    setFormError(null);
     if (initialTransaction) {
       setType(initialTransaction.type);
       setAmountStr(String(Math.round(Math.abs(initialTransaction.amount))));
@@ -48,7 +55,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
       setMemo(initialTransaction.memo || '');
       setIsSpecialExpense(Boolean(initialTransaction.isSpecialExpense));
     } else {
-      const today = new Date().toISOString().split('T')[0];
+      const today = getLocalTodayStr();
       setType(initialType);
       setAmountStr('0');
       setDate(today.startsWith(selectedYearMonth) ? today : `${selectedYearMonth}-01`);
@@ -77,6 +84,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
   });
 
   const handleKeypad = (key: string) => {
+    setFormError(null);
     setAmountStr((prev) => {
       if (key === 'backspace') {
         if (prev.length <= 1) return '0';
@@ -106,14 +114,21 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const parsedAmount = Math.round(Number(amountStr));
+    const effectiveAccountId = accountId || activeAccounts[0]?.id || accounts[0]?.id || '';
+    const effectiveToAccountId = toAccountId || activeAccounts[1]?.id || activeAccounts[0]?.id || accounts[0]?.id || '';
     if (isNaN(parsedAmount) || parsedAmount <= 0) {
-      alert('金額を1円以上で入力してください');
+      setFormError('金額を1円以上で入力してください');
       return;
     }
-    if (isTransfer && accountId === toAccountId) {
-      alert('振替元と振替先に同じ口座は選択できません');
+    if (!effectiveAccountId) {
+      setFormError('決済手段（口座）を選択してください');
       return;
     }
+    if (isTransfer && effectiveAccountId === effectiveToAccountId) {
+      setFormError('振替元と振替先に同じ口座は選択できません');
+      return;
+    }
+    setFormError(null);
 
     const selectedCat = categories.find((c) => c.id === categoryId);
     const baseDesc =
@@ -127,7 +142,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
         date,
         type,
         amount: parsedAmount,
-        accountId,
+        accountId: effectiveAccountId,
         categoryId: categoryId || undefined,
         description: baseDesc,
         memo: memo.trim() || undefined,
@@ -138,18 +153,18 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
         {
           date,
           amount: parsedAmount,
-          accountId,
+          accountId: effectiveAccountId,
           description: baseDesc,
           memo: memo.trim() || undefined,
         },
-        toAccountId
+        effectiveToAccountId
       );
     } else {
       addTransaction({
         date,
         type,
         amount: parsedAmount,
-        accountId,
+        accountId: effectiveAccountId,
         categoryId: categoryId || undefined,
         description: baseDesc,
         memo: memo.trim() || undefined,
@@ -167,7 +182,7 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full sm:max-w-md bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl shadow-2xl border border-slate-100 dark:border-slate-800 overflow-hidden animate-slideUp max-h-[92vh] flex flex-col"
+        className="w-full sm:max-w-md bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl shadow-2xl border border-slate-100 dark:border-slate-800 overflow-hidden animate-slideUp max-h-[92dvh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -386,6 +401,11 @@ export const TransactionFormModal: React.FC<TransactionFormModalProps> = ({
             </label>
           )}
 
+          {formError && (
+            <p className="text-xs font-bold text-rose-600 dark:text-rose-400 text-center bg-rose-50 dark:bg-rose-950/40 py-2 px-3 rounded-xl">
+              {formError}
+            </p>
+          )}
           <div className="flex items-center gap-2 pt-1">
             {isEditMode && initialTransaction && (
               <button
