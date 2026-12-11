@@ -53,6 +53,7 @@ import {
   EyeOff,
   Bell,
   RotateCw,
+  X,
 } from 'lucide-react';
 
 function getAccountIcon(type: string, name: string) {
@@ -101,6 +102,7 @@ export const HomePage: React.FC = () => {
   const [battleMetric, setBattleMetric] = useState<'expense' | 'net'>('expense');
   const [battleMode, setBattleMode] = useState<'actual' | 'forecast'>('actual');
   const [expandedAccountId, setExpandedAccountId] = useState<string | null>(null);
+  const [deductionModalAccId, setDeductionModalAccId] = useState<string | null>(null);
 
   const categoryMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
   const categoryNameMap = useMemo(() => new Map(categories.map((c) => [c.id, c.name])), [categories]);
@@ -952,9 +954,14 @@ export const HomePage: React.FC = () => {
                         </div>
                         <div className="flex justify-between">
                           <span>支払い予定控除</span>
-                          <span className="font-bold text-amber-600 tabular-nums">
-                            -¥{detail.totalDeduction.toLocaleString()}
-                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setDeductionModalAccId(acc.id)}
+                            className="font-bold text-amber-600 dark:text-amber-400 tabular-nums underline decoration-amber-500/50 underline-offset-2 hover:text-amber-700 inline-flex items-center gap-0.5"
+                          >
+                            <span>-¥{detail.totalDeduction.toLocaleString()}</span>
+                            <ChevronRight className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                         <div className="flex justify-between font-bold text-[#172033] dark:text-slate-100">
                           <span>利用可能残高</span>
@@ -1090,6 +1097,109 @@ export const HomePage: React.FC = () => {
           )}
         </div>
       </div>
+
+      {deductionModalAccId && (() => {
+        const modalAcc = assetAccounts.find((a) => a.id === deductionModalAccId);
+        const modalDetail = accountDeductionMap.get(deductionModalAccId);
+        if (!modalAcc || !modalDetail) return null;
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-sm p-0 sm:p-4"
+            onClick={() => setDeductionModalAccId(null)}
+          >
+            <div
+              className="w-full sm:max-w-md bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl border border-slate-100 dark:border-slate-800 space-y-4 max-h-[85dvh] overflow-y-auto"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-[11px] font-bold text-amber-600 dark:text-amber-400">支払い予定控除の内訳</p>
+                  <h3 className="text-base font-extrabold text-slate-900 dark:text-slate-50">
+                    {modalAcc.name}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDeductionModalAccId(null)}
+                  className="p-1.5 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  aria-label="閉じる"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="space-y-2 rounded-2xl bg-slate-50 dark:bg-slate-800/70 p-3.5 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-slate-500 dark:text-slate-400">カード引き落とし（確定分）</span>
+                  <span className="font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+                    -¥{modalDetail.cardConfirmed.toLocaleString()}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500 dark:text-slate-400">カード引き落とし（速報分）</span>
+                  <span className="font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+                    -¥{modalDetail.cardPreliminary.toLocaleString()}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500 dark:text-slate-400">
+                    支出予定（未完了 {modalDetail.plannedItems.length}件）
+                  </span>
+                  <span className="font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+                    -¥{modalDetail.plannedTotal.toLocaleString()}
+                  </span>
+                </div>
+                <div className="pt-2 border-t border-slate-200 dark:border-slate-700 flex justify-between font-extrabold text-sm">
+                  <span className="text-slate-900 dark:text-slate-100">控除合計</span>
+                  <span className="text-amber-600 dark:text-amber-400 tabular-nums">
+                    -¥{modalDetail.totalDeduction.toLocaleString()}
+                  </span>
+                </div>
+              </div>
+
+              {modalDetail.plannedItems.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                    この口座の支出予定明細
+                  </p>
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800 rounded-2xl border border-slate-100 dark:border-slate-800 px-3">
+                    {modalDetail.plannedItems.map((item) => (
+                      <div key={item.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
+                        <div className="min-w-0">
+                          <p className="font-bold text-slate-800 dark:text-slate-100 truncate">
+                            {item.description}
+                          </p>
+                          <p className="text-[11px] text-slate-400 tabular-nums">{item.dueDate}</p>
+                        </div>
+                        <span className="font-bold text-amber-600 dark:text-amber-400 tabular-nums shrink-0">
+                          -¥{Math.round(Math.abs(item.amount)).toLocaleString()}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex gap-2">
+                <Link
+                  to="/forecast"
+                  onClick={() => setDeductionModalAccId(null)}
+                  className="flex-1 py-2.5 rounded-2xl bg-primary-600 text-white text-xs font-bold text-center hover:bg-primary-700 transition"
+                >
+                  収支予測で詳しく見る
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setDeductionModalAccId(null)}
+                  className="px-4 py-2.5 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold"
+                >
+                  閉じる
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };
