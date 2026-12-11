@@ -22,7 +22,7 @@ import {
   SPECIAL_EXPENSE_COLOR,
   StackedTopRoundedBarShape,
 } from '@/components/charts/StackedExpenseBar';
-import { getTodayDateString } from '@/services/calculation/cardBilling';
+import { calculateCardBillingSummary, getTodayDateString } from '@/services/calculation/cardBilling';
 import {
   BarChart,
   Bar,
@@ -183,15 +183,19 @@ export const HomePage: React.FC = () => {
         totalDeduction: number;
         availableBalance: number;
         plannedItems: typeof plannedSummary.items;
+        linkedCardItems: Array<{
+          cardId: string;
+          cardName: string;
+          debitDate: string;
+          amount: number;
+          status: 'confirmed' | 'preliminary';
+        }>;
       }
     >();
 
+    const currentYm = todayStr.slice(0, 7);
     for (const acc of assetAccounts) {
       const currentBal = accountBalances[acc.id] ?? 0;
-      const accPlanned = plannedExpenses.filter(
-        (p) => !p.isCompleted && p.kind !== 'income' && p.accountId === acc.id
-      );
-      const plannedTotal = accPlanned.reduce((s, p) => s + Math.round(Math.abs(p.amount)), 0);
       const cardBilling = calculateLinkedCardBillingForBank(
         acc.id,
         accounts,
@@ -199,6 +203,35 @@ export const HomePage: React.FC = () => {
         categoryNameMap,
         todayStr
       );
+      const linkedCardIds = new Set(cardBilling.linkedCards.map((c) => c.id));
+      const accPlanned = plannedExpenses.filter(
+        (p) =>
+          !p.isCompleted &&
+          p.kind !== 'income' &&
+          (p.accountId === acc.id || (p.accountId ? linkedCardIds.has(p.accountId) : false))
+      );
+      const plannedTotal = accPlanned.reduce((s, p) => s + Math.round(Math.abs(p.amount)), 0);
+      const linkedCardItems: Array<{
+        cardId: string;
+        cardName: string;
+        debitDate: string;
+        amount: number;
+        status: 'confirmed' | 'preliminary';
+      }> = [];
+      for (const card of cardBilling.linkedCards) {
+        const summary = calculateCardBillingSummary(card, transactions, todayStr, categoryNameMap);
+        for (const cycle of summary.unpaidCycles) {
+          if (cycle.amount <= 0) continue;
+          const debitYm = cycle.debitDate.slice(0, 7);
+          linkedCardItems.push({
+            cardId: card.id,
+            cardName: card.name,
+            debitDate: cycle.debitDate,
+            amount: cycle.amount,
+            status: debitYm <= currentYm ? 'confirmed' : 'preliminary',
+          });
+        }
+      }
       const totalDeduction =
         plannedTotal + cardBilling.confirmedAmount + cardBilling.preliminaryAmount;
       map.set(acc.id, {
@@ -208,6 +241,7 @@ export const HomePage: React.FC = () => {
         totalDeduction,
         availableBalance: currentBal - totalDeduction,
         plannedItems: accPlanned,
+        linkedCardItems,
       });
     }
     return map;
@@ -1156,6 +1190,42 @@ export const HomePage: React.FC = () => {
                   </span>
                 </div>
               </div>
+
+              {modalDetail.linkedCardItems.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                    紐付けカードの引き落とし予定（支出予定）
+                  </p>
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800 rounded-2xl border border-slate-100 dark:border-slate-800 px-3">
+                    {modalDetail.linkedCardItems.map((c, idx) => (
+                      <div key={`${c.cardId}-${c.debitDate}-${idx}`} className="py-2.5 flex items-center justify-between gap-2 text-xs">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <p className="font-bold text-slate-800 dark:text-slate-100 truncate">
+                              {c.cardName}
+                            </p>
+                            <span
+                              className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full shrink-0 ${
+                                c.status === 'confirmed'
+                                  ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300'
+                                  : 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'
+                              }`}
+                            >
+                              {c.status === 'confirmed' ? '確定' : '速報'}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-400 tabular-nums">
+                            引落予定日: {c.debitDate}
+                          </p>
+                        </div>
+                        <span className="font-bold text-amber-600 dark:text-amber-400 tabular-nums shrink-0">
+                          -¥{Math.round(Math.abs(c.amount)).toLocaleString()}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {modalDetail.plannedItems.length > 0 && (
                 <div className="space-y-1.5">

@@ -227,7 +227,7 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
         setZAngles((zPrev) => (zPrev[nextFace] === nextZ ? zPrev : { ...zPrev, [nextFace]: nextZ }));
         return nextMat;
       });
-    }, 7000);
+    }, 5000);
     return () => window.clearInterval(timer);
   }, [autoRotate]);
 
