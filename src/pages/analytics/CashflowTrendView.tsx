@@ -35,7 +35,7 @@ import {
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 export const CashflowTrendView: React.FC = () => {
-  const { transactions, categories, selectedYearMonth, setSelectedYearMonth } = useApp();
+  const { transactions, plannedExpenses, categories, selectedYearMonth, setSelectedYearMonth } = useApp();
   const { customColors } = useTheme();
 
   const categoryNameMap = useMemo(() => new Map(categories.map((c) => [c.id, c.name])), [categories]);
@@ -162,6 +162,31 @@ export const CashflowTrendView: React.FC = () => {
     const currentYmNow = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
     const isCurrentMonth = selectedYearMonth === currentYmNow;
     const todayDay = today.getDate();
+    const daysInCurrent = getDaysInYearMonth(selectedYearMonth);
+
+    // Build projected cumulative array from today onward (daily pace + scheduled planned expenses)
+    const projCum = new Array(31).fill(null) as Array<number | null>;
+    if (isCurrentMonth && todayDay >= 1 && todayDay <= 31) {
+      const todayActual = curCum[todayDay - 1] ?? 0;
+      const dailyPace = Math.floor(todayActual / Math.max(1, todayDay));
+      const plannedDaily = new Array(31).fill(0);
+      for (const p of plannedExpenses) {
+        if (p.isCompleted || p.kind === 'income') continue;
+        if (!p.dueDate || !p.dueDate.startsWith(selectedYearMonth)) continue;
+        const dIdx = parseInt(p.dueDate.slice(8, 10), 10) - 1;
+        if (dIdx >= todayDay && dIdx < 31) {
+          plannedDaily[dIdx] += Math.round(Math.abs(p.amount));
+        }
+      }
+      let runningProj = todayActual;
+      projCum[todayDay - 1] = todayActual;
+      for (let i = todayDay; i < 31; i++) {
+        if (i < daysInCurrent) {
+          runningProj += dailyPace + plannedDaily[i];
+        }
+        projCum[i] = runningProj;
+      }
+    }
 
     const rows = Array.from({ length: 31 }, (_, i) => {
       const day = i + 1;
@@ -169,6 +194,7 @@ export const CashflowTrendView: React.FC = () => {
       return {
         day,
         current: showCurrent ? curCum[i] : null,
+        currentProjected: isCurrentMonth ? projCum[i] : null,
         prev: prevCum[i],
         peak: peakYm ? peakCum[i] : null,
       };
@@ -176,10 +202,11 @@ export const CashflowTrendView: React.FC = () => {
 
     return {
       rows,
+      isCurrentMonth,
       prevLabel: `${parseInt(prevYm.slice(5), 10)}月`,
       peakLabel: peakYm ? `${peakYm.replace('-', '年')}月（最多）` : '過去最多月なし',
     };
-  }, [transactions, selectedYearMonth, categoryNameMap]);
+  }, [transactions, plannedExpenses, selectedYearMonth, categoryNameMap]);
 
   return (
     <div className="space-y-4 animate-fadeIn">
@@ -310,25 +337,31 @@ export const CashflowTrendView: React.FC = () => {
                   if (!active || !payload || payload.length === 0) return null;
                   const row = payload[0]?.payload as {
                     current: number | null;
+                    currentProjected: number | null;
                     prev: number;
                     peak: number | null;
                   };
+                  const curVal = row.current ?? row.currentProjected;
                   const diffPrev =
-                    row.current !== null ? row.current - row.prev : null;
+                    curVal !== null ? curVal - row.prev : null;
                   const diffPeak =
-                    row.current !== null && row.peak !== null
-                      ? row.current - row.peak
+                    curVal !== null && row.peak !== null
+                      ? curVal - row.peak
                       : null;
                   return (
                     <div className="rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-700 p-3 shadow-lg text-xs space-y-1">
                       <p className="font-extrabold text-slate-800 dark:text-slate-100">
                         {label}日時点の累積支出
                       </p>
-                      {row.current !== null && (
+                      {row.current !== null ? (
                         <p className="font-bold text-pink-600 tabular-nums">
-                          今月: ¥{row.current.toLocaleString()}
+                          今月（実績）: ¥{row.current.toLocaleString()}
                         </p>
-                      )}
+                      ) : row.currentProjected !== null ? (
+                        <p className="font-bold text-pink-500 tabular-nums">
+                          今月（予想・予定込）: ¥{row.currentProjected.toLocaleString()}
+                        </p>
+                      ) : null}
                       <p className="text-slate-500 tabular-nums">
                         前月 ({cumulativeComparison.prevLabel}): ¥{row.prev.toLocaleString()}
                         {diffPrev !== null && (
@@ -361,12 +394,24 @@ export const CashflowTrendView: React.FC = () => {
               <Line
                 type="monotone"
                 dataKey="current"
-                name={`${month}月（今月）`}
+                name={`${month}月（実績）`}
                 stroke={customColors.expense}
                 strokeWidth={3}
                 dot={false}
                 connectNulls={false}
               />
+              {cumulativeComparison.isCurrentMonth && (
+                <Line
+                  type="monotone"
+                  dataKey="currentProjected"
+                  name={`${month}月（予想・予定込）`}
+                  stroke={customColors.expense}
+                  strokeWidth={2.5}
+                  strokeDasharray="5 4"
+                  dot={false}
+                  connectNulls={false}
+                />
+              )}
               <Line
                 type="monotone"
                 dataKey="prev"

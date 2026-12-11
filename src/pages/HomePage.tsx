@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { useApp } from '@/contexts/AppContext';
 import { useTheme } from '@/contexts/ThemeContext';
@@ -1136,7 +1137,7 @@ export const HomePage: React.FC = () => {
         const modalAcc = assetAccounts.find((a) => a.id === deductionModalAccId);
         const modalDetail = accountDeductionMap.get(deductionModalAccId);
         if (!modalAcc || !modalDetail) return null;
-        return (
+        return createPortal(
           <div
             className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-sm p-0 sm:p-4"
             onClick={() => setDeductionModalAccId(null)}
@@ -1267,7 +1268,8 @@ export const HomePage: React.FC = () => {
                 </button>
               </div>
             </div>
-          </div>
+          </div>,
+          document.body
         );
       })()}
     </div>
