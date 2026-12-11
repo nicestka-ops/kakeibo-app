@@ -1,5 +1,5 @@
 // Service Worker for kakeibo PWA
-const CACHE_NAME = 'kakeibo-v11';
+const CACHE_NAME = 'kakeibo-v12';
 const STATIC_ASSETS = [
   './',
   './index.html',

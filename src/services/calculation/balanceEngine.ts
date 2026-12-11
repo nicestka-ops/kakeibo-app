@@ -38,10 +38,15 @@ export function isExcludedFromCashFlow(
   categoryNameMap?: Map<string, string>,
   includeSpecialExpense: boolean = false
 ): boolean {
+  if (tx.type === 'adjustment') return true;
   if (!includeSpecialExpense && tx.isSpecialExpense) return true;
+  const desc = tx.description?.trim() || '';
+  if (desc === '調整' || desc.includes('残高調整') || desc.includes('不具合のための調整')) {
+    return true;
+  }
   if (!tx.categoryId || !categoryNameMap) return false;
   const catName = categoryNameMap.get(tx.categoryId)?.trim();
-  return Boolean(catName && CASHFLOW_EXCLUDED_CATEGORY_NAMES.has(catName));
+  return Boolean(catName && (CASHFLOW_EXCLUDED_CATEGORY_NAMES.has(catName) || catName.includes('調整')));
 }
 
 export function calculateSpecialExpenseTotals(
