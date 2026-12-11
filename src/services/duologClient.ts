@@ -24,7 +24,7 @@ const DEFAULT_DUOLOG_ANON_KEY =
 export function getDuologConfig(): DuologConfig {
   const envUrl = (import.meta.env.VITE_DUOLOG_SUPABASE_URL as string | undefined)?.trim() || '';
   const envKey = (import.meta.env.VITE_DUOLOG_SUPABASE_ANON_KEY as string | undefined)?.trim() || '';
-  const envShare = (import.meta.env.VITE_DUOLOG_SHARE_KEY as string | undefined)?.trim() || '';
+  const envShare = (import.meta.env.VITE_DUOLOG_SHARE_KEY as string | undefined)?.trim() || 'dl_wrmbmw5ymxilyzny';
   try {
     const raw = localStorage.getItem(DUOLOG_CONFIG_KEY);
     if (raw) {
