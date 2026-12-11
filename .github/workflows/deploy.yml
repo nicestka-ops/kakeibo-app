@@ -38,8 +38,8 @@ jobs:
       - name: Build
         run: npm run build
         env:
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_SUPABASE_URL: https://zbenuocsvylyuqrehlfg.supabase.co
+          VITE_SUPABASE_ANON_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InpiZW51b2NzdnlseXVxcmVobGZnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU1MTQ0ODgsImV4cCI6MjExMTA5MDQ4OH0.kwl19SsYgOnj_CbmX7y53NOrGO6hdZv-6rqOKaz15uA
           VITE_ALLOWED_EMAILS: ${{ secrets.VITE_ALLOWED_EMAILS }}
           VITE_DUOLOG_SUPABASE_URL: ${{ secrets.VITE_DUOLOG_SUPABASE_URL }}
           VITE_DUOLOG_SUPABASE_ANON_KEY: ${{ secrets.VITE_DUOLOG_SUPABASE_ANON_KEY }}
