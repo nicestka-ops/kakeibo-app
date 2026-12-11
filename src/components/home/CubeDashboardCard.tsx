@@ -199,12 +199,14 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
   useEffect(() => {
     if (!autoRotate) return;
     const sequence: Array<'right' | 'down' | 'left' | 'up'> = [
-      'right',
-      'right',
       'down',
       'right',
       'up',
       'right',
+      'down',
+      'left',
+      'up',
+      'down',
     ];
     const timer = window.setInterval(() => {
       if (Date.now() < pauseUntilRef.current) return;
@@ -225,7 +227,7 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
         setZAngles((zPrev) => (zPrev[nextFace] === nextZ ? zPrev : { ...zPrev, [nextFace]: nextZ }));
         return nextMat;
       });
-    }, 4500);
+    }, 7000);
     return () => window.clearInterval(timer);
   }, [autoRotate]);
 
@@ -385,7 +387,7 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
           className="relative w-full h-full"
           style={{
             transformStyle: 'preserve-3d',
-            transition: 'transform 700ms cubic-bezier(0.22, 1, 0.36, 1)',
+            transition: 'transform 1100ms cubic-bezier(0.22, 1, 0.36, 1)',
             transform: matToCssMatrix3d(cubeMat, CUBE_HALF_DEPTH),
           }}
         >
