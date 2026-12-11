@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { BellRing, Calendar, Plus, X } from 'lucide-react';
 import {
   fetchDuologEvents,
+  getFlaggedDuologEventIds,
   isLikelySpendingEvent,
   type DuologEvent,
 } from '@/services/duologClient';
@@ -26,7 +27,9 @@ export const SpendingAnnouncement: React.FC = () => {
   const today = new Date().toISOString().slice(0, 10);
   const limit = addDays(today, 7);
 
+  const flaggedIds = getFlaggedDuologEventIds();
   const upcomingSpendEvents = events.filter((ev) => {
+    if (flaggedIds.includes(ev.id)) return false;
     const start = (ev.start_time || '').slice(0, 10);
     return start >= today && start <= limit && isLikelySpendingEvent(ev);
   });

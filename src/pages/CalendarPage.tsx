@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useApp } from '@/contexts/AppContext';
-import { fetchDuologEvents, eventSpansDay, type DuologEvent } from '@/services/duologClient';
+import { fetchDuologEvents, eventSpansDay, getFlaggedDuologEventIds, toggleFlaggedDuologEvent, type DuologEvent } from '@/services/duologClient';
 import { isExcludedFromCashFlow, isExchangeCategory } from '@/services/calculation/balanceEngine';
 import {
   getMonthlyPlannedExpenses,
@@ -36,6 +36,7 @@ export const CalendarPage: React.FC = () => {
     return today.startsWith(selectedYearMonth) ? today : `${selectedYearMonth}-01`;
   });
   const [duologEvents, setDuologEvents] = useState<DuologEvent[]>([]);
+  const [flaggedDuologIds, setFlaggedDuologIds] = useState<string[]>(() => getFlaggedDuologEventIds());
 
   useEffect(() => {
     fetchDuologEvents().then(setDuologEvents);
@@ -474,24 +475,45 @@ export const CalendarPage: React.FC = () => {
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300">
                             {ev.type === 'us' ? 'ふたり' : ev.type === 'partner' ? 'パートナー' : '自分'}
                           </span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setIsDetailModalOpen(false);
-                              window.dispatchEvent(
-                                new CustomEvent('kakeibo:open-planned-modal', {
-                                  detail: {
-                                    date: selectedDay,
-                                    description: ev.title,
-                                    memo: ev.location ? `場所: ${ev.location}` : '',
-                                  },
-                                })
-                              );
-                            }}
-                            className="text-[10px] font-bold px-2 py-1 rounded-xl bg-amber-500 text-white hover:bg-amber-600 transition"
-                          >
-                            +支出予定
-                          </button>
+                          {!flaggedDuologIds.includes(ev.id) ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setIsDetailModalOpen(false);
+                                  window.dispatchEvent(
+                                    new CustomEvent('kakeibo:open-planned-modal', {
+                                      detail: {
+                                        date: selectedDay,
+                                        description: ev.title,
+                                        memo: ev.location ? `場所: ${ev.location}` : '',
+                                      },
+                                    })
+                                  );
+                                }}
+                                className="text-[10px] font-bold px-2 py-1 rounded-xl bg-amber-500 text-white hover:bg-amber-600 transition"
+                              >
+                                +支出予定
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setFlaggedDuologIds(toggleFlaggedDuologEvent(ev.id))}
+                                className="text-[10px] font-medium px-2 py-1 rounded-xl bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-600 transition"
+                                title="支出予定を表示しない"
+                              >
+                                支出不要
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setFlaggedDuologIds(toggleFlaggedDuologEvent(ev.id))}
+                              className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-slate-200/70 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-slate-700 transition"
+                              title="クリックで「+支出予定」を再表示"
+                            >
+                              支出不要中
+                            </button>
+                          )}
                         </div>
                       </div>
                     ))}

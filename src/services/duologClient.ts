@@ -104,3 +104,27 @@ export async function fetchDuologEvents(): Promise<DuologEvent[]> {
     return [];
   }
 }
+
+const DUOLOG_FLAGGED_KEY = 'kakeibo_duolog_flagged_ids_v1';
+
+export function getFlaggedDuologEventIds(): string[] {
+  try {
+    const raw = localStorage.getItem(DUOLOG_FLAGGED_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed.map(String);
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+export function toggleFlaggedDuologEvent(eventId: string): string[] {
+  const current = getFlaggedDuologEventIds();
+  const next = current.includes(eventId)
+    ? current.filter((id) => id !== eventId)
+    : [...current, eventId];
+  localStorage.setItem(DUOLOG_FLAGGED_KEY, JSON.stringify(next));
+  return next;
+}
