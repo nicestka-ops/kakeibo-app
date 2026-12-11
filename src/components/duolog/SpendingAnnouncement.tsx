@@ -29,7 +29,7 @@ export const SpendingAnnouncement: React.FC = () => {
 
   const flaggedIds = getFlaggedDuologEventIds();
   const upcomingSpendEvents = events.filter((ev) => {
-    if (flaggedIds.includes(ev.id)) return false;
+    if (ev.no_expense || flaggedIds.includes(ev.id)) return false;
     const start = (ev.start_time || '').slice(0, 10);
     return start >= today && start <= limit && isLikelySpendingEvent(ev);
   });

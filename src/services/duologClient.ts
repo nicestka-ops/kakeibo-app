@@ -8,6 +8,7 @@ export interface DuologEvent {
   is_all_day: boolean;
   location?: string | null;
   type: 'me' | 'partner' | 'us';
+  no_expense?: boolean;
 }
 
 export interface DuologConfig {

@@ -475,7 +475,7 @@ export const CalendarPage: React.FC = () => {
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300">
                             {ev.type === 'us' ? 'ふたり' : ev.type === 'partner' ? 'パートナー' : '自分'}
                           </span>
-                          {!flaggedDuologIds.includes(ev.id) ? (
+                          {!(ev.no_expense || flaggedDuologIds.includes(ev.id)) ? (
                             <>
                               <button
                                 type="button"
@@ -511,7 +511,7 @@ export const CalendarPage: React.FC = () => {
                               className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-slate-200/70 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-slate-700 transition"
                               title="クリックで「+支出予定」を再表示"
                             >
-                              支出不要中
+                              {ev.no_expense ? '支出不要' : '支出不要中'}
                             </button>
                           )}
                         </div>
