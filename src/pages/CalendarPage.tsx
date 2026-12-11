@@ -470,9 +470,29 @@ export const CalendarPage: React.FC = () => {
                             {ev.location ? ` ・ ${ev.location}` : ''}
                           </p>
                         </div>
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 shrink-0 ml-2">
-                          {ev.type === 'us' ? 'ふたり' : ev.type === 'partner' ? 'パートナー' : '自分'}
-                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300">
+                            {ev.type === 'us' ? 'ふたり' : ev.type === 'partner' ? 'パートナー' : '自分'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsDetailModalOpen(false);
+                              window.dispatchEvent(
+                                new CustomEvent('kakeibo:open-planned-modal', {
+                                  detail: {
+                                    date: selectedDay,
+                                    description: ev.title,
+                                    memo: ev.location ? `場所: ${ev.location}` : '',
+                                  },
+                                })
+                              );
+                            }}
+                            className="text-[10px] font-bold px-2 py-1 rounded-xl bg-amber-500 text-white hover:bg-amber-600 transition"
+                          >
+                            +支出予定
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>

@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useApp } from '@/contexts/AppContext';
 import { useAuth } from '@/contexts/AuthContext';
+import { fetchDuologEvents, getDuologConfig, saveDuologConfig } from '@/services/duologClient';
 import {
   ACCENT_COLOR_PRESETS,
   CUSTOM_COLOR_META,
@@ -70,6 +71,8 @@ export const SettingsPage: React.FC = () => {
     syncNow,
   } = useApp();
   const { user, isConfigured, signInWithGoogle, signOut } = useAuth();
+  const [duologShareKey, setDuologShareKey] = useState(() => getDuologConfig().shareKey);
+  const [duologStatus, setDuologStatus] = useState<string | null>(null);
   const {
     theme,
     setTheme,
@@ -1535,6 +1538,49 @@ export const SettingsPage: React.FC = () => {
               <span>ログイン</span>
             </button>
           ))}
+      </div>
+
+      {/* DuoLog Link */}
+      <div className="bg-white dark:bg-slate-900 rounded-3xl p-4 shadow-sm border border-slate-100 dark:border-slate-800 space-y-2.5">
+        <div>
+          <p className="text-xs font-bold text-slate-800 dark:text-slate-100">
+            DuoLog（共有カレンダー）連携
+          </p>
+          <p className="text-[11px] text-slate-400 mt-0.5">
+            DuoLog の設定画面に表示される「予定共有キー」を入力すると、カレンダーの予定がリアルタイムで同期され、予定から支出予定を作成できます。
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <input
+            type="text"
+            value={duologShareKey}
+            onChange={(e) => setDuologShareKey(e.target.value)}
+            placeholder="DuoLog 予定共有キー（例: dl_...）"
+            className="flex-1 h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono"
+          />
+          <button
+            type="button"
+            onClick={async () => {
+              saveDuologConfig({ shareKey: duologShareKey });
+              const evs = await fetchDuologEvents();
+              setDuologStatus(
+                evs.length > 0
+                  ? `同期成功：${evs.length}件の予定を取得しました`
+                  : duologShareKey.trim()
+                    ? '保存しました（該当する公開予定が0件、またはキーを確認してください）'
+                    : '共有キーをクリアしました'
+              );
+            }}
+            className="h-9 px-3.5 rounded-xl bg-primary-600 text-white text-xs font-bold shrink-0"
+          >
+            保存・同期
+          </button>
+        </div>
+        {duologStatus && (
+          <p className="text-[11px] font-medium text-primary-600 dark:text-primary-400">
+            {duologStatus}
+          </p>
+        )}
       </div>
 
       {/* Menu Cards */}

@@ -35,6 +35,8 @@ export const AppLayout: React.FC = () => {
   const [txInitialType, setTxInitialType] = useState<'expense' | 'income' | 'transfer'>('expense');
   const [isPlannedModalOpen, setIsPlannedModalOpen] = useState(false);
   const [plannedInitialDate, setPlannedInitialDate] = useState<string | undefined>(undefined);
+  const [plannedInitialDescription, setPlannedInitialDescription] = useState<string | undefined>(undefined);
+  const [plannedInitialMemo, setPlannedInitialMemo] = useState<string | undefined>(undefined);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const location = useLocation();
   const prevPathRef = useRef<string>(location.pathname);
@@ -47,8 +49,10 @@ export const AppLayout: React.FC = () => {
 
   useEffect(() => {
     const handleOpenPlanned = (e: Event) => {
-      const detail = (e as CustomEvent<{ date?: string }>).detail;
+      const detail = (e as CustomEvent<{ date?: string; description?: string; memo?: string }>).detail;
       setPlannedInitialDate(detail?.date);
+      setPlannedInitialDescription(detail?.description);
+      setPlannedInitialMemo(detail?.memo);
       setIsPlannedModalOpen(true);
     };
     const handleOpenTx = (e: Event) => {
@@ -73,6 +77,8 @@ export const AppLayout: React.FC = () => {
   const openPlanned = () => {
     setIsRegisterSheetOpen(false);
     setPlannedInitialDate(undefined);
+    setPlannedInitialDescription(undefined);
+    setPlannedInitialMemo(undefined);
     setIsPlannedModalOpen(true);
   };
 
@@ -212,6 +218,8 @@ export const AppLayout: React.FC = () => {
         isOpen={isPlannedModalOpen}
         onClose={() => setIsPlannedModalOpen(false)}
         initialDate={plannedInitialDate}
+        initialDescription={plannedInitialDescription}
+        initialMemo={plannedInitialMemo}
       />
     </div>
   );

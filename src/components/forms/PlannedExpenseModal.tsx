@@ -8,6 +8,8 @@ interface PlannedExpenseModalProps {
   onClose: () => void;
   initialDate?: string;
   initialPlanned?: PlannedExpense | null;
+  initialDescription?: string;
+  initialMemo?: string;
 }
 
 export const PlannedExpenseModal: React.FC<PlannedExpenseModalProps> = ({
@@ -15,6 +17,8 @@ export const PlannedExpenseModal: React.FC<PlannedExpenseModalProps> = ({
   onClose,
   initialDate,
   initialPlanned = null,
+  initialDescription,
+  initialMemo,
 }) => {
   const { accounts, categories, addPlannedExpense, updatePlannedExpense } = useApp();
 
@@ -40,18 +44,18 @@ export const PlannedExpenseModal: React.FC<PlannedExpenseModalProps> = ({
       setRepeatUntil(initialPlanned.repeatUntil || '');
     } else {
       const today = new Date().toISOString().split('T')[0];
-      setDescription('');
+      setDescription(initialDescription || '');
       setAmount('');
       setDueDate(initialDate || today);
       const expenseCats = categories.filter((c) => c.isActive && c.kind !== 'income');
       setCategoryId(expenseCats[0]?.id || categories[0]?.id || '');
       const activeAccs = accounts.filter((a) => a.isActive);
       setAccountId(activeAccs[0]?.id || '');
-      setMemo('');
+      setMemo(initialMemo || '');
       setRepeatType('none');
       setRepeatUntil('');
     }
-  }, [isOpen, initialDate, initialPlanned, categories, accounts]);
+  }, [isOpen, initialDate, initialPlanned, initialDescription, initialMemo, categories, accounts]);
 
   if (!isOpen) return null;
 
