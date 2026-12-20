@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BellRing, Calendar, CheckCircle2, X } from 'lucide-react';
+import { BellRing, Calendar, CheckCircle2, ExternalLink, X } from 'lucide-react';
 import {
   fetchDuologEventsWithStatus,
   isLikelySpendingEvent,
@@ -83,17 +83,28 @@ export const SpendingAnnouncement: React.FC = () => {
           </p>
         )}
 
-        <Link
-          to="/calendar"
-          className={`inline-flex items-center gap-1 text-[11px] font-bold mt-1.5 hover:underline ${
-            hasAlerts
-              ? 'text-amber-700 dark:text-amber-400'
-              : 'text-indigo-700 dark:text-indigo-400'
-          }`}
-        >
-          <Calendar className="w-3 h-3" />
-          カレンダーで確認する
-        </Link>
+        <div className="flex flex-wrap items-center gap-3 mt-1.5">
+          <Link
+            to="/calendar"
+            className={`inline-flex items-center gap-1 text-[11px] font-bold hover:underline ${
+              hasAlerts
+                ? 'text-amber-700 dark:text-amber-400'
+                : 'text-indigo-700 dark:text-indigo-400'
+            }`}
+          >
+            <Calendar className="w-3 h-3" />
+            カレンダーで確認する
+          </Link>
+          <a
+            href="https://duolog-two.vercel.app"
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:underline"
+          >
+            DuoLog を開く
+            <ExternalLink className="w-3 h-3" />
+          </a>
+        </div>
       </div>
 
       {hasAlerts && (
