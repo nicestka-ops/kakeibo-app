@@ -1,5 +1,5 @@
-import React from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import React, { useEffect } from 'react';
+import { BrowserRouter, Routes, Route, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { AppProvider } from '@/contexts/AppContext';
 import { AuthProvider } from '@/contexts/AuthContext';
 import { ThemeProvider } from '@/contexts/ThemeContext';
@@ -16,6 +16,21 @@ import { GoalsPage } from '@/pages/GoalsPage';
 import { SettingsPage } from '@/pages/SettingsPage';
 import { ForecastPage } from '@/pages/ForecastPage';
 
+const QueryRedirectHandler: React.FC = () => {
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const go = params.get('go');
+  const date = params.get('date');
+
+  useEffect(() => {
+    if (go === 'calendar') {
+      navigate(date ? `/calendar?date=${date}` : '/calendar', { replace: true });
+    }
+  }, [go, date, navigate]);
+
+  return null;
+};
+
 export const App: React.FC = () => {
   return (
     <ThemeProvider>
@@ -23,6 +38,7 @@ export const App: React.FC = () => {
         <AuthGate>
           <AppProvider>
             <BrowserRouter basename={import.meta.env.BASE_URL}>
+              <QueryRedirectHandler />
               <Routes>
                 <Route path="/" element={<AppLayout />}>
                   <Route index element={<HomePage />} />

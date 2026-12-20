@@ -17,43 +17,48 @@ export interface DuologConfig {
   shareKey: string;
 }
 
-const DUOLOG_CONFIG_KEY = 'kakeibo_duolog_config';
-const DEFAULT_DUOLOG_URL = 'https://zbenuocsvylyuqrehlfg.supabase.co';
-const DEFAULT_DUOLOG_ANON_KEY =
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InpiZW51b2NzdnlseXVxcmVobGZnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU1MTQ0ODgsImV4cCI6MjExMTA5MDQ4OH0.kwl19SsYgOnj_CbmX7y53NOrGO6hdZv-6rqOKaz15uA';
+const DUOLOG_CONFIG_KEY = 'kakeibo_duolog_config_v1';
+const FLAGGED_IDS_KEY = 'kakeibo_duolog_flagged_ids_v1';
 
 export function getDuologConfig(): DuologConfig {
-  const envUrl = (import.meta.env.VITE_DUOLOG_SUPABASE_URL as string | undefined)?.trim() || '';
-  const envKey = (import.meta.env.VITE_DUOLOG_SUPABASE_ANON_KEY as string | undefined)?.trim() || '';
-  const envShare = (import.meta.env.VITE_DUOLOG_SHARE_KEY as string | undefined)?.trim() || 'dl_wrmbmw5ymxilyzny';
   try {
     const raw = localStorage.getItem(DUOLOG_CONFIG_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<DuologConfig>;
       return {
-        supabaseUrl: parsed.supabaseUrl?.trim() || envUrl || DEFAULT_DUOLOG_URL,
-        supabaseAnonKey: parsed.supabaseAnonKey?.trim() || envKey || DEFAULT_DUOLOG_ANON_KEY,
-        shareKey: parsed.shareKey?.trim() || envShare,
+        supabaseUrl: parsed.supabaseUrl || (import.meta.env.VITE_DUOLOG_SUPABASE_URL as string) || '',
+        supabaseAnonKey: parsed.supabaseAnonKey || (import.meta.env.VITE_DUOLOG_SUPABASE_ANON_KEY as string) || '',
+        shareKey: parsed.shareKey || (import.meta.env.VITE_DUOLOG_SHARE_KEY as string) || '',
       };
     }
   } catch {
     // ignore
   }
   return {
-    supabaseUrl: envUrl || DEFAULT_DUOLOG_URL,
-    supabaseAnonKey: envKey || DEFAULT_DUOLOG_ANON_KEY,
-    shareKey: envShare,
+    supabaseUrl: (import.meta.env.VITE_DUOLOG_SUPABASE_URL as string) || '',
+    supabaseAnonKey: (import.meta.env.VITE_DUOLOG_SUPABASE_ANON_KEY as string) || '',
+    shareKey: (import.meta.env.VITE_DUOLOG_SHARE_KEY as string) || '',
   };
 }
 
-export function saveDuologConfig(cfg: Partial<DuologConfig>): DuologConfig {
+export function saveDuologConfig(cfg: Partial<DuologConfig>) {
   const current = getDuologConfig();
-  const next: DuologConfig = {
-    supabaseUrl: cfg.supabaseUrl?.trim() || current.supabaseUrl || DEFAULT_DUOLOG_URL,
-    supabaseAnonKey: cfg.supabaseAnonKey?.trim() || current.supabaseAnonKey || DEFAULT_DUOLOG_ANON_KEY,
-    shareKey: cfg.shareKey !== undefined ? cfg.shareKey.trim() : current.shareKey,
-  };
-  localStorage.setItem(DUOLOG_CONFIG_KEY, JSON.stringify(next));
+  localStorage.setItem(DUOLOG_CONFIG_KEY, JSON.stringify({ ...current, ...cfg }));
+}
+
+export function getFlaggedDuologEventIds(): string[] {
+  try {
+    const raw = localStorage.getItem(FLAGGED_IDS_KEY);
+    return raw ? (JSON.parse(raw) as string[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function toggleFlaggedDuologEvent(id: string): string[] {
+  const current = getFlaggedDuologEventIds();
+  const next = current.includes(id) ? current.filter((x) => x !== id) : [...current, id];
+  localStorage.setItem(FLAGGED_IDS_KEY, JSON.stringify(next));
   return next;
 }
 
@@ -79,6 +84,7 @@ const SPEND_KEYWORDS = [
 ];
 
 export function isLikelySpendingEvent(ev: DuologEvent): boolean {
+  if (ev.no_expense) return false;
   if (ev.type === 'us') return true;
   if (ev.location && ev.location.trim().length > 0) return true;
   return SPEND_KEYWORDS.some((kw) => ev.title.includes(kw));
@@ -90,42 +96,37 @@ export function eventSpansDay(ev: DuologEvent, dateStr: string): boolean {
   return dateStr >= start && dateStr <= end;
 }
 
-export async function fetchDuologEvents(): Promise<DuologEvent[]> {
-  const { supabaseUrl, supabaseAnonKey, shareKey } = getDuologConfig();
-  if (!supabaseUrl || !supabaseAnonKey || !shareKey) return [];
+export interface DuologFetchResult {
+  events: DuologEvent[];
+  configured: boolean;
+  error?: string;
+}
+
+export async function fetchDuologEventsWithStatus(): Promise<DuologFetchResult> {
+  const cfg = getDuologConfig();
+  if (!cfg.supabaseUrl || !cfg.supabaseAnonKey || !cfg.shareKey) {
+    return { events: [], configured: false };
+  }
 
   try {
-    const client = createClient(supabaseUrl, supabaseAnonKey);
+    const client = createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
     const { data, error } = await client.rpc('get_shared_events_for_kakeibo', {
-      p_share_key: shareKey,
+      p_share_key: cfg.shareKey,
     });
-    if (error || !Array.isArray(data)) return [];
-    return data as DuologEvent[];
-  } catch {
-    return [];
-  }
-}
-
-const DUOLOG_FLAGGED_KEY = 'kakeibo_duolog_flagged_ids_v1';
-
-export function getFlaggedDuologEventIds(): string[] {
-  try {
-    const raw = localStorage.getItem(DUOLOG_FLAGGED_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed.map(String);
+    if (error) {
+      return { events: [], configured: true, error: error.message };
     }
-  } catch {
-    // ignore
+    return { events: Array.isArray(data) ? (data as DuologEvent[]) : [], configured: true };
+  } catch (e) {
+    return {
+      events: [],
+      configured: true,
+      error: e instanceof Error ? e.message : '取得エラー',
+    };
   }
-  return [];
 }
 
-export function toggleFlaggedDuologEvent(eventId: string): string[] {
-  const current = getFlaggedDuologEventIds();
-  const next = current.includes(eventId)
-    ? current.filter((id) => id !== eventId)
-    : [...current, eventId];
-  localStorage.setItem(DUOLOG_FLAGGED_KEY, JSON.stringify(next));
-  return next;
+export async function fetchDuologEvents(): Promise<DuologEvent[]> {
+  const res = await fetchDuologEventsWithStatus();
+  return res.events;
 }
