@@ -144,6 +144,30 @@ function getUprightZAngle(cubeMat: Mat3, faceId: CubeFaceId): number {
   return 0;
 }
 
+function getNextMatForDirection(
+  currMat: Mat3,
+  dir: 'left' | 'right' | 'up' | 'down'
+): Mat3 {
+  const currFace = getFrontFace(currMat);
+
+  if (dir === 'left' || dir === 'right') {
+    const delta = dir === 'left' ? MAT_RY_POS90 : MAT_RY_NEG90;
+    // 上面・下面にいる場合は水平リングの該当面へ直接回転
+    if (currFace === 'battle' || currFace === 'ranking') {
+      return dir === 'left' ? MAT_RY_POS90 : MAT_RY_NEG90;
+    }
+    return mulMat3(delta, currMat);
+  }
+
+  // dir === 'up' | 'down'
+  const delta = dir === 'down' ? MAT_RX_NEG90 : MAT_RX_POS90;
+  // 左側面・右側面（水平リング）にいる場合は垂直リングの該当面へ直接回転
+  if (currFace === 'budget' || currFace === 'forecast') {
+    return dir === 'down' ? MAT_RX_NEG90 : MAT_RX_POS90;
+  }
+  return mulMat3(delta, currMat);
+}
+
 function matToCssMatrix3d(m: Mat3, tz: number): string {
   // Column-major 4x4: translateZ(-tz) * m
   return `matrix3d(${m[0]},${m[3]},${m[6]},0,${m[1]},${m[4]},${m[7]},0,${m[2]},${m[5]},${m[8]},0,0,0,${-tz},1)`;
@@ -170,7 +194,7 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
     ranking: 0,
   });
 
-  const [cubeSize, setCubeSize] = useState<number>(320);
+  const [boxSize, setBoxSize] = useState<{ w: number; h: number }>({ w: 340, h: 268 });
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [autoRotate, setAutoRotate] = useState(true);
   const pauseUntilRef = useRef<number>(0);
@@ -183,8 +207,11 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
     if (!el) return;
     const updateSize = () => {
       const rect = el.getBoundingClientRect();
-      const next = Math.round(Math.min(rect.width, rect.height));
-      if (next > 0) setCubeSize(next);
+      const w = Math.round(rect.width);
+      const h = Math.round(rect.height);
+      if (w > 0 && h > 0) {
+        setBoxSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
+      }
     };
     updateSize();
     if (typeof ResizeObserver !== 'undefined') {
@@ -196,7 +223,12 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
     return () => window.removeEventListener('resize', updateSize);
   }, []);
 
-  const halfDepth = cubeSize / 2;
+  const boxW = boxSize.w;
+  const boxH = boxSize.h;
+  const boxD = Math.min(boxW, boxH);
+  const halfW = boxW / 2;
+  const halfH = boxH / 2;
+  const halfD = boxD / 2;
 
   const pauseAutoBriefly = () => {
     pauseUntilRef.current = Date.now() + 8000;
@@ -232,16 +264,8 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
       if (Date.now() < pauseUntilRef.current) return;
       const dir = sequence[autoStepRef.current % sequence.length];
       autoStepRef.current += 1;
-      const delta =
-        dir === 'left'
-          ? MAT_RY_POS90
-          : dir === 'right'
-            ? MAT_RY_NEG90
-            : dir === 'down'
-              ? MAT_RX_NEG90
-              : MAT_RX_POS90;
       setCubeMat((prev) => {
-        const nextMat = mulMat3(delta, prev);
+        const nextMat = getNextMatForDirection(prev, dir);
         const nextFace = getFrontFace(nextMat);
         const nextZ = getUprightZAngle(nextMat, nextFace);
         setZAngles((zPrev) => (zPrev[nextFace] === nextZ ? zPrev : { ...zPrev, [nextFace]: nextZ }));
@@ -253,16 +277,7 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
 
   const rotateDirection = (dir: 'left' | 'right' | 'up' | 'down') => {
     pauseAutoBriefly();
-    // View-space 90-degree rotation so every swipe/edge-tap matches screen direction
-    const delta =
-      dir === 'left'
-        ? MAT_RY_POS90
-        : dir === 'right'
-        ? MAT_RY_NEG90
-        : dir === 'down'
-        ? MAT_RX_NEG90
-        : MAT_RX_POS90;
-    applyRotation(mulMat3(delta, cubeMat));
+    applyRotation(getNextMatForDirection(cubeMat, dir));
   };
 
   const jumpToFace = (targetFace: CubeFaceId) => {
@@ -369,6 +384,13 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
       ? Math.floor(budgetRemaining / remainingDaysInMonth)
       : 0;
 
+  const activeTz =
+    activeFace === 'budget' || activeFace === 'forecast'
+      ? halfW
+      : activeFace === 'battle' || activeFace === 'ranking'
+        ? halfH
+        : halfD;
+
   return (
     <div className="space-y-2.5">
       {/* 上部インジケーター（ミニキューブアイコン＋現在面タイトル＋6面番号） */}
@@ -393,11 +415,11 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
         </div>
       </div>
 
-      {/* 6面 3D キューブ本体（どのデバイスでも正立方体の箱になるよう幅・高さ・奥行を一致） */}
+      {/* 6面 3D 直方体ボックス本体（各デバイスの横幅に合わせつつ6面が隙間なく閉じる直方体） */}
       <div
         ref={containerRef}
-        className="relative w-full max-w-[332px] sm:max-w-[360px] aspect-square mx-auto select-none cursor-grab active:cursor-grabbing"
-        style={{ perspective: `${Math.round(cubeSize * 3.6)}px` }}
+        className="relative w-full h-[268px] sm:h-[280px] select-none cursor-grab active:cursor-grabbing"
+        style={{ perspective: `${Math.round(Math.max(boxW, boxH) * 3.5)}px` }}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
         onMouseDown={handleMouseDown}
@@ -410,14 +432,18 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
             transformStyle: 'preserve-3d',
             WebkitTransformStyle: 'preserve-3d',
             transition: 'transform 1100ms cubic-bezier(0.22, 1, 0.36, 1)',
-            transform: matToCssMatrix3d(cubeMat, halfDepth),
+            transform: matToCssMatrix3d(cubeMat, activeTz),
           }}
         >
           {/* 面1: 前面（総資産・今月の収支） */}
           <div
-            className="absolute inset-0"
+            className="absolute"
             style={{
-              transform: `${FACE_BASE_TRANSFORM.assets} rotateZ(${zAngles.assets}deg) translateZ(${halfDepth}px)`,
+              width: `${boxW}px`,
+              height: `${boxH}px`,
+              left: 0,
+              top: 0,
+              transform: `${FACE_BASE_TRANSFORM.assets} rotateZ(${zAngles.assets}deg) translateZ(${halfD}px)`,
               backfaceVisibility: 'hidden',
               WebkitBackfaceVisibility: 'hidden',
             }}
@@ -427,9 +453,13 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
 
           {/* 面2: 右側面（今月の予算残高・達成率） */}
           <div
-            className="absolute inset-0 rounded-3xl p-5 sm:p-6 bg-[#F8FAFC] dark:bg-[#151E2F] border border-slate-200/80 dark:border-slate-700/60 shadow-[0_18px_38px_-14px_rgba(23,32,51,0.16)] flex flex-col justify-between"
+            className="absolute rounded-3xl p-5 sm:p-6 bg-[#F8FAFC] dark:bg-[#151E2F] border border-slate-200/80 dark:border-slate-700/60 shadow-[0_18px_38px_-14px_rgba(23,32,51,0.16)] flex flex-col justify-between"
             style={{
-              transform: `${FACE_BASE_TRANSFORM.budget} rotateZ(${zAngles.budget}deg) translateZ(${halfDepth}px)`,
+              width: `${boxD}px`,
+              height: `${boxH}px`,
+              left: `${(boxW - boxD) / 2}px`,
+              top: 0,
+              transform: `${FACE_BASE_TRANSFORM.budget} rotateZ(${zAngles.budget}deg) translateZ(${halfW}px)`,
               backfaceVisibility: 'hidden',
               WebkitBackfaceVisibility: 'hidden',
             }}
@@ -510,9 +540,13 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
 
           {/* 面3: 背面（カテゴリー別支出 TOP3） */}
           <div
-            className="absolute inset-0 rounded-3xl p-5 sm:p-6 bg-[#F8FAFC] dark:bg-[#151E2F] border border-slate-200/80 dark:border-slate-700/60 shadow-[0_18px_38px_-14px_rgba(23,32,51,0.16)] flex flex-col justify-between"
+            className="absolute rounded-3xl p-5 sm:p-6 bg-[#F8FAFC] dark:bg-[#151E2F] border border-slate-200/80 dark:border-slate-700/60 shadow-[0_18px_38px_-14px_rgba(23,32,51,0.16)] flex flex-col justify-between"
             style={{
-              transform: `${FACE_BASE_TRANSFORM.categories} rotateZ(${zAngles.categories}deg) translateZ(${halfDepth}px)`,
+              width: `${boxW}px`,
+              height: `${boxH}px`,
+              left: 0,
+              top: 0,
+              transform: `${FACE_BASE_TRANSFORM.categories} rotateZ(${zAngles.categories}deg) translateZ(${halfD}px)`,
               backfaceVisibility: 'hidden',
               WebkitBackfaceVisibility: 'hidden',
             }}
@@ -577,9 +611,13 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
 
           {/* 面4: 左側面（月末支出予想・今月支払い予定） */}
           <div
-            className="absolute inset-0"
+            className="absolute"
             style={{
-              transform: `${FACE_BASE_TRANSFORM.forecast} rotateZ(${zAngles.forecast}deg) translateZ(${halfDepth}px)`,
+              width: `${boxD}px`,
+              height: `${boxH}px`,
+              left: `${(boxW - boxD) / 2}px`,
+              top: 0,
+              transform: `${FACE_BASE_TRANSFORM.forecast} rotateZ(${zAngles.forecast}deg) translateZ(${halfW}px)`,
               backfaceVisibility: 'hidden',
               WebkitBackfaceVisibility: 'hidden',
             }}
@@ -589,9 +627,13 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
 
           {/* 面5: 上面（先月対決） */}
           <div
-            className="absolute inset-0"
+            className="absolute"
             style={{
-              transform: `${FACE_BASE_TRANSFORM.battle} rotateZ(${zAngles.battle}deg) translateZ(${halfDepth}px)`,
+              width: `${boxW}px`,
+              height: `${boxD}px`,
+              left: 0,
+              top: `${(boxH - boxD) / 2}px`,
+              transform: `${FACE_BASE_TRANSFORM.battle} rotateZ(${zAngles.battle}deg) translateZ(${halfH}px)`,
               backfaceVisibility: 'hidden',
               WebkitBackfaceVisibility: 'hidden',
             }}
@@ -601,9 +643,13 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
 
           {/* 面6: 下面（歴代の支出ランキング TOP5：単発の支出履歴ベース） */}
           <div
-            className="absolute inset-0 rounded-3xl p-4 sm:p-5 bg-[#F8FAFC] dark:bg-[#151E2F] border border-slate-200/80 dark:border-slate-700/60 shadow-[0_18px_38px_-14px_rgba(23,32,51,0.16)] flex flex-col justify-between"
+            className="absolute rounded-3xl p-4 sm:p-5 bg-[#F8FAFC] dark:bg-[#151E2F] border border-slate-200/80 dark:border-slate-700/60 shadow-[0_18px_38px_-14px_rgba(23,32,51,0.16)] flex flex-col justify-between"
             style={{
-              transform: `${FACE_BASE_TRANSFORM.ranking} rotateZ(${zAngles.ranking}deg) translateZ(${halfDepth}px)`,
+              width: `${boxW}px`,
+              height: `${boxD}px`,
+              left: 0,
+              top: `${(boxH - boxD) / 2}px`,
+              transform: `${FACE_BASE_TRANSFORM.ranking} rotateZ(${zAngles.ranking}deg) translateZ(${halfH}px)`,
               backfaceVisibility: 'hidden',
               WebkitBackfaceVisibility: 'hidden',
             }}
