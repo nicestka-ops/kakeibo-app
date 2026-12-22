@@ -195,6 +195,7 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
   });
 
   const [boxSize, setBoxSize] = useState<{ w: number; h: number }>({ w: 340, h: 268 });
+  const [ringAxis, setRingAxis] = useState<'x' | 'y'>('y');
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [autoRotate, setAutoRotate] = useState(true);
   const pauseUntilRef = useRef<number>(0);
@@ -225,10 +226,8 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
 
   const boxW = boxSize.w;
   const boxH = boxSize.h;
-  const boxD = Math.min(boxW, boxH);
   const halfW = boxW / 2;
   const halfH = boxH / 2;
-  const halfD = boxD / 2;
 
   const pauseAutoBriefly = () => {
     pauseUntilRef.current = Date.now() + 8000;
@@ -264,6 +263,7 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
       if (Date.now() < pauseUntilRef.current) return;
       const dir = sequence[autoStepRef.current % sequence.length];
       autoStepRef.current += 1;
+      setRingAxis(dir === 'left' || dir === 'right' ? 'y' : 'x');
       setCubeMat((prev) => {
         const nextMat = getNextMatForDirection(prev, dir);
         const nextFace = getFrontFace(nextMat);
@@ -277,6 +277,7 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
 
   const rotateDirection = (dir: 'left' | 'right' | 'up' | 'down') => {
     pauseAutoBriefly();
+    setRingAxis(dir === 'left' || dir === 'right' ? 'y' : 'x');
     applyRotation(getNextMatForDirection(cubeMat, dir));
   };
 
@@ -284,17 +285,30 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
     pauseAutoBriefly();
     if (targetFace === activeFace) return;
 
+    if (targetFace === 'battle' || targetFace === 'ranking') {
+      setRingAxis('x');
+    } else if (targetFace === 'budget' || targetFace === 'forecast') {
+      setRingAxis('y');
+    }
+
     // Try a single 90-degree rotation first for natural animation
-    const singleSteps: Mat3[] = [MAT_RY_NEG90, MAT_RY_POS90, MAT_RX_NEG90, MAT_RX_POS90];
+    const singleSteps: Array<{ mat: Mat3; axis: 'x' | 'y' }> = [
+      { mat: MAT_RY_NEG90, axis: 'y' },
+      { mat: MAT_RY_POS90, axis: 'y' },
+      { mat: MAT_RX_NEG90, axis: 'x' },
+      { mat: MAT_RX_POS90, axis: 'x' },
+    ];
     for (const step of singleSteps) {
-      const candidate = mulMat3(step, cubeMat);
+      const candidate = mulMat3(step.mat, cubeMat);
       if (getFrontFace(candidate) === targetFace) {
+        setRingAxis(step.axis);
         applyRotation(candidate);
         return;
       }
     }
 
     // Opposite face (180 degrees): spin horizontally around screen Y
+    setRingAxis('y');
     applyRotation(mulMat3(MAT_RY_180, cubeMat));
   };
 
@@ -384,12 +398,20 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
       ? Math.floor(budgetRemaining / remainingDaysInMonth)
       : 0;
 
+  const activeRingAxis: 'x' | 'y' =
+    activeFace === 'battle' || activeFace === 'ranking'
+      ? 'x'
+      : activeFace === 'budget' || activeFace === 'forecast'
+        ? 'y'
+        : ringAxis;
+
+  const frontBackHalfD = activeRingAxis === 'y' ? halfW : halfH;
   const activeTz =
     activeFace === 'budget' || activeFace === 'forecast'
       ? halfW
       : activeFace === 'battle' || activeFace === 'ranking'
         ? halfH
-        : halfD;
+        : frontBackHalfD;
 
   return (
     <div className="space-y-2.5">
@@ -443,7 +465,7 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
               height: `${boxH}px`,
               left: 0,
               top: 0,
-              transform: `${FACE_BASE_TRANSFORM.assets} rotateZ(${zAngles.assets}deg) translateZ(${halfD}px)`,
+              transform: `${FACE_BASE_TRANSFORM.assets} rotateZ(${zAngles.assets}deg) translateZ(${frontBackHalfD}px)`,
               backfaceVisibility: 'hidden',
               WebkitBackfaceVisibility: 'hidden',
             }}
@@ -455,13 +477,14 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
           <div
             className="absolute rounded-3xl p-5 sm:p-6 bg-[#F8FAFC] dark:bg-[#151E2F] border border-slate-200/80 dark:border-slate-700/60 shadow-[0_18px_38px_-14px_rgba(23,32,51,0.16)] flex flex-col justify-between"
             style={{
-              width: `${boxD}px`,
+              width: `${boxW}px`,
               height: `${boxH}px`,
-              left: `${(boxW - boxD) / 2}px`,
+              left: 0,
               top: 0,
               transform: `${FACE_BASE_TRANSFORM.budget} rotateZ(${zAngles.budget}deg) translateZ(${halfW}px)`,
               backfaceVisibility: 'hidden',
               WebkitBackfaceVisibility: 'hidden',
+              visibility: activeRingAxis === 'x' ? 'hidden' : 'visible',
             }}
           >
             <div className="flex items-center justify-between">
@@ -546,7 +569,7 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
               height: `${boxH}px`,
               left: 0,
               top: 0,
-              transform: `${FACE_BASE_TRANSFORM.categories} rotateZ(${zAngles.categories}deg) translateZ(${halfD}px)`,
+              transform: `${FACE_BASE_TRANSFORM.categories} rotateZ(${zAngles.categories}deg) translateZ(${frontBackHalfD}px)`,
               backfaceVisibility: 'hidden',
               WebkitBackfaceVisibility: 'hidden',
             }}
@@ -613,13 +636,14 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
           <div
             className="absolute"
             style={{
-              width: `${boxD}px`,
+              width: `${boxW}px`,
               height: `${boxH}px`,
-              left: `${(boxW - boxD) / 2}px`,
+              left: 0,
               top: 0,
               transform: `${FACE_BASE_TRANSFORM.forecast} rotateZ(${zAngles.forecast}deg) translateZ(${halfW}px)`,
               backfaceVisibility: 'hidden',
               WebkitBackfaceVisibility: 'hidden',
+              visibility: activeRingAxis === 'x' ? 'hidden' : 'visible',
             }}
           >
             {forecastFaceNode}
@@ -630,12 +654,13 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
             className="absolute"
             style={{
               width: `${boxW}px`,
-              height: `${boxD}px`,
+              height: `${boxH}px`,
               left: 0,
-              top: `${(boxH - boxD) / 2}px`,
+              top: 0,
               transform: `${FACE_BASE_TRANSFORM.battle} rotateZ(${zAngles.battle}deg) translateZ(${halfH}px)`,
               backfaceVisibility: 'hidden',
               WebkitBackfaceVisibility: 'hidden',
+              visibility: activeRingAxis === 'y' ? 'hidden' : 'visible',
             }}
           >
             {battleFaceNode}
@@ -646,12 +671,13 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
             className="absolute rounded-3xl p-4 sm:p-5 bg-[#F8FAFC] dark:bg-[#151E2F] border border-slate-200/80 dark:border-slate-700/60 shadow-[0_18px_38px_-14px_rgba(23,32,51,0.16)] flex flex-col justify-between"
             style={{
               width: `${boxW}px`,
-              height: `${boxD}px`,
+              height: `${boxH}px`,
               left: 0,
-              top: `${(boxH - boxD) / 2}px`,
+              top: 0,
               transform: `${FACE_BASE_TRANSFORM.ranking} rotateZ(${zAngles.ranking}deg) translateZ(${halfH}px)`,
               backfaceVisibility: 'hidden',
               WebkitBackfaceVisibility: 'hidden',
+              visibility: activeRingAxis === 'y' ? 'hidden' : 'visible',
             }}
           >
             <div className="flex items-center justify-between">
