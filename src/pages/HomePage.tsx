@@ -169,7 +169,7 @@ export const HomePage: React.FC = () => {
   const assetAccounts = useMemo(
     () =>
       accounts
-        .filter((a) => a.isActive && a.type !== 'credit_card')
+        .filter((a) => a.isActive && a.type !== 'credit_card' && a.includeInAssets !== false)
         .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)),
     [accounts]
   );

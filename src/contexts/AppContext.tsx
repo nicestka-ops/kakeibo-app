@@ -168,6 +168,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       lastSyncedUpdatedAtRef.current = updatedAt;
       saveCloudSyncMeta(userId, updatedAt);
       setLastSyncedAt(updatedAt);
+
+      const nextCatMap = new Map(
+        (Array.isArray(payload.categories) ? payload.categories : DEFAULT_CATEGORIES).map((c) => [
+          c.id,
+          c.name,
+        ])
+      );
+      const nextAccounts = Array.isArray(payload.accounts) ? payload.accounts : DEFAULT_ACCOUNTS;
+      const nextTransactions = Array.isArray(payload.transactions)
+        ? payload.transactions
+        : DEFAULT_TRANSACTIONS;
+      const nextBalances = calculateAccountBalances(
+        nextAccounts,
+        nextTransactions,
+        undefined,
+        nextCatMap
+      );
+      const nextSummary = calculateFinancialSummary(nextAccounts, nextBalances);
+      console.info('[kakeibo-sync] Applied remote payload', {
+        updatedAt,
+        accountsCount: nextAccounts.length,
+        transactionsCount: nextTransactions.length,
+        totalAssets: nextSummary.totalAssets,
+        accounts: nextAccounts.map((a) => ({
+          id: a.id,
+          name: a.name,
+          type: a.type,
+          includeInAssets: a.includeInAssets,
+          openingBalance: a.openingBalance,
+          computedBalance: nextBalances[a.id] ?? 0,
+        })),
+      });
     },
     []
   );
@@ -408,99 +440,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return targetTransactions.length;
   }, []);
 
-  // 初回同期完了後に PayPay銀行の支出を Amazon Prime Mastercard へ自動修正（1回のみ）
-  useEffect(() => {
-    const migrationKey = 'kakeibo_migrated_paypay_to_amz_card_v1';
-    if (localStorage.getItem(migrationKey) === 'done') return;
-    if (user && supabaseClient && syncStatus !== 'synced') return;
-
-    const migratedCount = migratePayPayExpensesToMastercard();
-    if (migratedCount > 0 || (syncStatus === 'synced' || !user)) {
-      localStorage.setItem(migrationKey, 'done');
-    }
-  }, [user, supabaseClient, syncStatus, migratePayPayExpensesToMastercard]);
-
-  // 既存のクレジットカード口座に引き落とし設定が未設定の場合、デフォルト設定を補完（1回のみ）
-  useEffect(() => {
-    const billingMigrationKey = 'kakeibo_migrated_card_billing_v1';
-    if (localStorage.getItem(billingMigrationKey) === 'done') return;
-    if (user && supabaseClient && syncStatus !== 'synced') return;
-
-    const current = latestPayloadRef.current;
-    const paypayBank = current.accounts.find((a) => a.name.trim() === 'PayPay銀行');
-    const cardsNeedingDefaults = current.accounts.filter(
-      (a) =>
-        a.type === 'credit_card' &&
-        (a.closingDay === undefined ||
-          a.paymentDay === undefined ||
-          a.paymentMonthOffset === undefined ||
-          (paypayBank && !a.paymentAccountId && a.autoDebitEnabled === undefined))
-    );
-
-    if (cardsNeedingDefaults.length > 0) {
-      const nowIso = new Date().toISOString();
-      setAccounts((prev) =>
-        prev.map((a) => {
-          if (a.type !== 'credit_card') return a;
-          return {
-            ...a,
-            paymentAccountId: a.paymentAccountId || paypayBank?.id,
-            closingDay: a.closingDay ?? 31,
-            paymentDay: a.paymentDay ?? 28,
-            paymentMonthOffset: a.paymentMonthOffset ?? 1,
-            autoDebitEnabled: a.autoDebitEnabled ?? true,
-            updatedAt: nowIso,
-          };
-        })
-      );
-    }
-
-    if (syncStatus === 'synced' || !user) {
-      localStorage.setItem(billingMigrationKey, 'done');
-    }
-  }, [user, supabaseClient, syncStatus]);
-
-  // 誤ってクレジットカード口座へ移行された「カード引き落とし」取引を銀行口座の card_payment へ修復（1回のみ）
-  useEffect(() => {
-    const fixKey = 'kakeibo_fix_card_debit_tx_v1';
-    if (localStorage.getItem(fixKey) === 'done') return;
-    if (user && supabaseClient && syncStatus !== 'synced') return;
-
-    const current = latestPayloadRef.current;
-    const paypayBank = current.accounts.find((a) => a.name.trim() === 'PayPay銀行');
-    const cardMap = new Map(
-      current.accounts.filter((a) => a.type === 'credit_card').map((a) => [a.id, a])
-    );
-
-    let fixedCount = 0;
-    const nowIso = new Date().toISOString();
-    const nextTransactions = current.transactions.map((tx) => {
-      if (tx.type !== 'expense' || !tx.description?.includes('カード引き落とし')) {
-        return tx;
-      }
-      const card = cardMap.get(tx.accountId);
-      const targetBankId = card?.paymentAccountId || paypayBank?.id;
-      if (card && targetBankId) {
-        fixedCount += 1;
-        return {
-          ...tx,
-          accountId: targetBankId,
-          type: 'card_payment' as const,
-          linkedCardId: card.id,
-          updatedAt: nowIso,
-        };
-      }
-      return tx;
-    });
-
-    if (fixedCount > 0) {
-      setTransactions(nextTransactions);
-    }
-
-    if (syncStatus === 'synced' || !user) {
-      localStorage.setItem(fixKey, 'done');
-    }
-  }, [user, supabaseClient, syncStatus]);
+  // ※ 以前の localStorage ベース自動移行処理（PayPay銀行→カード移行、カード設定補完、引き落とし修復）は
+  // 新しいブラウザ/外部ログイン時にクラウドデータを意図せず書き換えて総資産ズレを起こすため撤去済み。
 
   const categoryNameMap = new Map(categories.map((c) => [c.id, c.name]));
   const accountBalances = calculateAccountBalances(accounts, transactions, undefined, categoryNameMap);
