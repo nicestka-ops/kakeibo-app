@@ -149,8 +149,6 @@ function matToCssMatrix3d(m: Mat3, tz: number): string {
   return `matrix3d(${m[0]},${m[3]},${m[6]},0,${m[1]},${m[4]},${m[7]},0,${m[2]},${m[5]},${m[8]},0,0,0,${-tz},1)`;
 }
 
-const CUBE_HALF_DEPTH = 134;
-
 export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
   assetsFaceNode,
   battleFaceNode,
@@ -172,11 +170,33 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
     ranking: 0,
   });
 
+  const [cubeSize, setCubeSize] = useState<number>(320);
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const [autoRotate, setAutoRotate] = useState(true);
   const pauseUntilRef = useRef<number>(0);
   const autoStepRef = useRef<number>(0);
   const pointerStartRef = useRef<{ x: number; y: number } | null>(null);
   const swipedRef = useRef(false);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const updateSize = () => {
+      const rect = el.getBoundingClientRect();
+      const next = Math.round(Math.min(rect.width, rect.height));
+      if (next > 0) setCubeSize(next);
+    };
+    updateSize();
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(updateSize);
+      observer.observe(el);
+      return () => observer.disconnect();
+    }
+    window.addEventListener('resize', updateSize);
+    return () => window.removeEventListener('resize', updateSize);
+  }, []);
+
+  const halfDepth = cubeSize / 2;
 
   const pauseAutoBriefly = () => {
     pauseUntilRef.current = Date.now() + 8000;
@@ -373,10 +393,11 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
         </div>
       </div>
 
-      {/* 6面 3D キューブ本体（矢印ボタンなし） */}
+      {/* 6面 3D キューブ本体（どのデバイスでも正立方体の箱になるよう幅・高さ・奥行を一致） */}
       <div
-        className="relative w-full h-[268px] sm:h-[280px] select-none cursor-grab active:cursor-grabbing"
-        style={{ perspective: '1300px' }}
+        ref={containerRef}
+        className="relative w-full max-w-[332px] sm:max-w-[360px] aspect-square mx-auto select-none cursor-grab active:cursor-grabbing"
+        style={{ perspective: `${Math.round(cubeSize * 3.6)}px` }}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
         onMouseDown={handleMouseDown}
@@ -387,16 +408,18 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
           className="relative w-full h-full"
           style={{
             transformStyle: 'preserve-3d',
+            WebkitTransformStyle: 'preserve-3d',
             transition: 'transform 1100ms cubic-bezier(0.22, 1, 0.36, 1)',
-            transform: matToCssMatrix3d(cubeMat, CUBE_HALF_DEPTH),
+            transform: matToCssMatrix3d(cubeMat, halfDepth),
           }}
         >
           {/* 面1: 前面（総資産・今月の収支） */}
           <div
             className="absolute inset-0"
             style={{
-              transform: `${FACE_BASE_TRANSFORM.assets} rotateZ(${zAngles.assets}deg) translateZ(${CUBE_HALF_DEPTH}px)`,
+              transform: `${FACE_BASE_TRANSFORM.assets} rotateZ(${zAngles.assets}deg) translateZ(${halfDepth}px)`,
               backfaceVisibility: 'hidden',
+              WebkitBackfaceVisibility: 'hidden',
             }}
           >
             {assetsFaceNode}
@@ -406,8 +429,9 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
           <div
             className="absolute inset-0 rounded-3xl p-5 sm:p-6 bg-[#F8FAFC] dark:bg-[#151E2F] border border-slate-200/80 dark:border-slate-700/60 shadow-[0_18px_38px_-14px_rgba(23,32,51,0.16)] flex flex-col justify-between"
             style={{
-              transform: `${FACE_BASE_TRANSFORM.budget} rotateZ(${zAngles.budget}deg) translateZ(${CUBE_HALF_DEPTH}px)`,
+              transform: `${FACE_BASE_TRANSFORM.budget} rotateZ(${zAngles.budget}deg) translateZ(${halfDepth}px)`,
               backfaceVisibility: 'hidden',
+              WebkitBackfaceVisibility: 'hidden',
             }}
           >
             <div className="flex items-center justify-between">
@@ -488,8 +512,9 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
           <div
             className="absolute inset-0 rounded-3xl p-5 sm:p-6 bg-[#F8FAFC] dark:bg-[#151E2F] border border-slate-200/80 dark:border-slate-700/60 shadow-[0_18px_38px_-14px_rgba(23,32,51,0.16)] flex flex-col justify-between"
             style={{
-              transform: `${FACE_BASE_TRANSFORM.categories} rotateZ(${zAngles.categories}deg) translateZ(${CUBE_HALF_DEPTH}px)`,
+              transform: `${FACE_BASE_TRANSFORM.categories} rotateZ(${zAngles.categories}deg) translateZ(${halfDepth}px)`,
               backfaceVisibility: 'hidden',
+              WebkitBackfaceVisibility: 'hidden',
             }}
           >
             <div className="flex items-center justify-between">
@@ -554,8 +579,9 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
           <div
             className="absolute inset-0"
             style={{
-              transform: `${FACE_BASE_TRANSFORM.forecast} rotateZ(${zAngles.forecast}deg) translateZ(${CUBE_HALF_DEPTH}px)`,
+              transform: `${FACE_BASE_TRANSFORM.forecast} rotateZ(${zAngles.forecast}deg) translateZ(${halfDepth}px)`,
               backfaceVisibility: 'hidden',
+              WebkitBackfaceVisibility: 'hidden',
             }}
           >
             {forecastFaceNode}
@@ -565,8 +591,9 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
           <div
             className="absolute inset-0"
             style={{
-              transform: `${FACE_BASE_TRANSFORM.battle} rotateZ(${zAngles.battle}deg) translateZ(${CUBE_HALF_DEPTH}px)`,
+              transform: `${FACE_BASE_TRANSFORM.battle} rotateZ(${zAngles.battle}deg) translateZ(${halfDepth}px)`,
               backfaceVisibility: 'hidden',
+              WebkitBackfaceVisibility: 'hidden',
             }}
           >
             {battleFaceNode}
@@ -576,8 +603,9 @@ export const CubeDashboardCard: React.FC<CubeDashboardCardProps> = ({
           <div
             className="absolute inset-0 rounded-3xl p-4 sm:p-5 bg-[#F8FAFC] dark:bg-[#151E2F] border border-slate-200/80 dark:border-slate-700/60 shadow-[0_18px_38px_-14px_rgba(23,32,51,0.16)] flex flex-col justify-between"
             style={{
-              transform: `${FACE_BASE_TRANSFORM.ranking} rotateZ(${zAngles.ranking}deg) translateZ(${CUBE_HALF_DEPTH}px)`,
+              transform: `${FACE_BASE_TRANSFORM.ranking} rotateZ(${zAngles.ranking}deg) translateZ(${halfDepth}px)`,
               backfaceVisibility: 'hidden',
+              WebkitBackfaceVisibility: 'hidden',
             }}
           >
             <div className="flex items-center justify-between">
